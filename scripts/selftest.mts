@@ -8,15 +8,13 @@ import http from 'node:http'
 import os from 'node:os'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import crypto from 'node:crypto'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { PRESETS, presetFor } from '../src/main/core/presets.ts'
-import { appendRefTags, buildWorkflow, extractH3Chain, injectH3Prompt, injectH3RefImages, injectH3RefVideos, NODE_UPSCALE_MODES, toNodeUpscaleMode } from '../src/main/core/workflow.ts'
+import { appendRefTags, buildWorkflow, extractH3Chain, injectH3RefImages, injectH3RefVideos, NODE_UPSCALE_MODES, toNodeUpscaleMode, toNodeUpscaleSampler, toNodeUpscaleScheduler } from '../src/main/core/workflow.ts'
+import { COMFY_SAMPLERS, COMFY_SCHEDULERS, UPSCALE_VRAM_PRESETS } from '../src/shared/types.ts'
 import { composeDeskText, normalizeRefs, dropUnbackedRefs, filterSlotsByPrompt, presentationOrder, emptySlots, alignFrames, nearestFrames } from '../src/main/core/h3-prompt.ts'
 import { buildSegmentContracts, refSlotsFromFiles, aliasEnabled } from '../src/main/core/h3-contract.ts'
 import { applyNodeParams, readNodeParams } from '../src/main/core/node-inject.ts'
-import { withNodeParamsDefaults, defaultSla, defaultSigma, defaultVideoCombine, freshNodeParams } from '../src/shared/node-params.ts'
+import { withNodeParamsDefaults, defaultSla, defaultVideoCombine, freshNodeParams } from '../src/shared/node-params.ts'
 import { exportProjectToFile, importProjectFromFile, collectProjectFiles } from '../src/main/core/project-archive.ts'
 import { ComfyClient } from '../src/main/core/comfy.ts'
 import { collectMediaFiles, collectHistoryFiles, pickFinalMedia, sanitizeOutputName } from '../src/main/core/output-files.ts'
@@ -42,8 +40,6 @@ import { ComfyRuntime } from '../src/main/core/comfy-runtime.ts'
 import { detectWorkflowKind, isUiWorkflow } from '../src/main/core/workflow-convert.ts'
 import { adaptTemplateForGpu, degradeMissingLoras, pickVramPreset } from '../src/main/core/template-adapt.ts'
 import { listBuiltinWorkflows, loadBuiltinWorkflow, buildBuiltinTemplates } from '../src/main/core/builtin-workflows.ts'
-
-const execFileAsync = promisify(execFile)
 
 let pass = 0
 let fail = 0
@@ -213,10 +209,6 @@ ok('离线时 queueStatus 返回 0/0', () => {
 
 // ---- 组件目录解析 ----
 const tmp2 = await fsp.mkdtemp(path.join(os.tmpdir(), 'ff-cat-'))
-const nvGpu = { vendor: 'nvidia' as const, name: 'RTX 3060', vramMB: 8192, vramKnown: true, driver: '580', cudaAvailable: true, raw: '' }
-const nvLowGpu = { vendor: 'nvidia' as const, name: 'GTX 960', vramMB: 4096, vramKnown: true, driver: '580', cudaAvailable: true, raw: '' }
-const amdGpu = { vendor: 'amd' as const, name: 'RX 7800', vramMB: 16384, vramKnown: true, driver: '', cudaAvailable: false, raw: '' }
-const intelGpu = { vendor: 'intel' as const, name: 'Arc', vramMB: 8192, vramKnown: true, driver: '', cudaAvailable: false, raw: '' }
 
 await fsp.rm(tmp2, { recursive: true, force: true })
 
@@ -488,7 +480,13 @@ const segWf = buildWorkflow(segH3Template, {
   },
   rife: { enabled: true, fps: 12, multiplier: 3, keepAudio: false }
 }) as Record<string, { inputs: Record<string, unknown> }>
-const segH3Out = JSON.parse(String(segWf['1'].inputs.h3_data)) as Record<string, any>
+const segH3Out = JSON.parse(String(segWf['1'].inputs.h3_data)) as {
+  ratio?: string
+  pin_head?: number
+  bridge_alpha?: number
+  cont?: { mode?: string }
+  chain?: { name?: string; clip?: string }
+}
 ok('分段：h3 ratio 覆盖', () => assert.equal(segH3Out.ratio, '9:16'))
 ok('分段：pin_head 覆盖', () => assert.equal(segH3Out.pin_head, 2))
 ok('分段：bridge_alpha 覆盖', () => assert.equal(segH3Out.bridge_alpha, 0.7))
@@ -681,14 +679,20 @@ const qwenTpl = {
   createdAt: new Date().toISOString()
 }
 const qwWf = buildWorkflow(qwenTpl, { positive: '新提示词', negative: '新负面', width: 1024, height: 768 }) as Record<string, { inputs: Record<string, unknown> }>
-const qwData = JSON.parse(String(qwWf['245'].inputs.qwen_data)) as Record<string, any>
+const qwData = JSON.parse(String(qwWf['245'].inputs.qwen_data)) as {
+  prompt?: string
+  negative_prompt?: string
+  canvas: { w: number; h: number }
+}
 ok('千问编辑：提示词写入 qwen_data.prompt', () => assert.equal(qwData.prompt, '新提示词'))
 ok('千问编辑：负面写入 negative_prompt', () => assert.equal(qwData.negative_prompt, '新负面'))
 ok('千问编辑：画布尺寸写入', () => assert.equal(qwData.canvas.w, 1024) && assert.equal(qwData.canvas.h, 768))
 ok('千问编辑：采样器参数注入', () => assert.equal(qwWf['243'].inputs.steps, 4))
 
 const qwRefWf = buildWorkflow(qwenTpl, { positive: 'p', refImages: ['ref.png'] }) as Record<string, { inputs: Record<string, unknown> }>
-const qwRefData = JSON.parse(String(qwRefWf['245'].inputs.qwen_data)) as Record<string, any>
+const qwRefData = JSON.parse(String(qwRefWf['245'].inputs.qwen_data)) as {
+  canvas_from_ref?: boolean
+}
 ok('千问编辑：仅传参考图时画布跟随参考图', () => assert.equal(qwRefData.canvas_from_ref, true))
 
 ok('千问编辑：含 QwenCast 的模板判为图片而非视频', () => {
@@ -1497,6 +1501,19 @@ ok('节点参数：withNodeParamsDefaults 补齐老工程的半截配置', () =>
   assert.equal(merged.videoCombine?.format, defaultVideoCombine.format)
 })
 
+ok('节点参数：显存预设必须原样透传（曾被 withNodeParamsDefaults 静默丢弃）', () => {
+  // 【回归防护】早期 withNodeParamsDefaults 没带上 upscaleVramPreset 这个键，
+  // 用户在界面选好的档位保存后会被丢掉、退回自动档位。undefined = 保留自动档位。
+  const kept = withNodeParamsDefaults({ upscaleVramPreset: '8 GB' } as never)
+  assert.equal(kept.upscaleVramPreset, '8 GB', '用户显式选择的档位必须保留')
+
+  const auto = withNodeParamsDefaults({} as never)
+  assert.equal(auto.upscaleVramPreset, undefined, '未设置时保持 undefined（= 跟自动档位）')
+
+  // freshNodeParams 也必须带这个键，否则新建工程时字段直接消失
+  assert.ok('upscaleVramPreset' in freshNodeParams(), 'freshNodeParams 不能漏掉该键')
+})
+
 /* ===== 文案台 / 导演台规则（照搬 工作流节点包）===== */
 
 ok('文案台：片子级 + 本段按顺序拼接', () => {
@@ -1688,6 +1705,137 @@ ok('toNodeUpscaleMode 映射表', () => {
   assert.equal(toNodeUpscaleMode(null), '按倍数')
   assert.equal(toNodeUpscaleMode(123), '按倍数')
   assert.equal(toNodeUpscaleMode('未知值', '目标尺寸'), '目标尺寸')
+})
+
+// ---- 放大「兆像素」模式：软件枚举 → 节点白名单 + 目标像素数注入 ----
+const megapixelTpl = {
+  ...upscaleModeTpl,
+  apiJson: {
+    ...upscaleModeTpl.apiJson,
+    '2': {
+      class_type: 'BanZhang_MMH3_UpscaleParams',
+      inputs: { 放大模式: '按倍数', 放大倍数: 1, 目标宽度: 1280, 目标高度: 704, 兆像素: 1, 每块帧数: 107, 重叠帧数: 22 }
+    }
+  }
+}
+const upSettingsMp = (megapixels?: number): never =>
+  ({
+    enabled: true,
+    mode: '兆像素',
+    scale: 2,
+    targetWidth: 1280,
+    targetHeight: 704,
+    megapixels,
+    steps: 2,
+    denoise: 0.45,
+    audioDenoise: 0.3,
+    sampler: 'euler',
+    scheduler: 'simple',
+    tileFrames: 107,
+    overlapFrames: 22
+  }) as never
+
+ok('兆像素模式：放大模式与目标像素数都注入正确', () => {
+  const wf = buildWorkflow(megapixelTpl, { upscale: upSettingsMp(2.5) }) as Record<string, { inputs: Record<string, unknown> }>
+  assert.equal(wf['2'].inputs['放大模式'], '兆像素', "软件枚举 '兆像素' 必须原样落到节点白名单")
+  assert.equal(wf['2'].inputs['兆像素'], 2.5)
+})
+
+ok('兆像素模式：缺省 / 脏值 / 越界都不写坏工作流', () => {
+  // 老工程没有 megapixels 字段（segment.ts 的 defaultUpscale 也没补）→ 节点默认 1.0
+  const def = buildWorkflow(megapixelTpl, { upscale: upSettingsMp(undefined) }) as Record<string, { inputs: Record<string, unknown> }>
+  assert.equal(def['2'].inputs['兆像素'], 1, '缺省按节点默认 1.0')
+  for (const dirty of [Number.NaN, 0, -3, 'abc' as unknown as number]) {
+    const bad = buildWorkflow(megapixelTpl, { upscale: upSettingsMp(dirty) }) as Record<string, { inputs: Record<string, unknown> }>
+    const v = Number(bad['2'].inputs['兆像素'])
+    assert.ok(Number.isFinite(v) && v >= 0.1 && v <= 16, `脏值 ${String(dirty)} 不能漏进工作流（得到 ${String(bad['2'].inputs['兆像素'])}）`)
+  }
+  const over = buildWorkflow(megapixelTpl, { upscale: upSettingsMp(99) }) as Record<string, { inputs: Record<string, unknown> }>
+  assert.equal(over['2'].inputs['兆像素'], 16, '上限钳到节点 max 16')
+})
+
+// ---- 显存预设：用户显式设置必须压过 template-adapt 的自动适配 ----
+const vramPresetTpl = {
+  id: 'tpl_vram_preset',
+  name: 'vramPreset',
+  kind: 'video' as const,
+  description: '',
+  apiJson: {
+    p: { class_type: 'BanZhang_MMH3_UpscaleParams', inputs: { 放大模型: 'minimax_h3_latent_upscaler_3d_bf16.safetensors', 放大倍数: 1.5, 显存预设: '12 GB' } }
+  },
+  mapping: { version: 1 },
+  createdAt: new Date().toISOString()
+}
+const gpu6Preset = { vendor: 'nvidia', name: 'RTX 2060', vramMB: 6144, vramKnown: true }
+const adaptedTpl = (): typeof vramPresetTpl => ({
+  ...vramPresetTpl,
+  apiJson: adaptTemplateForGpu(JSON.parse(JSON.stringify(vramPresetTpl.apiJson)), gpu6Preset) as typeof vramPresetTpl.apiJson
+})
+
+ok('显存预设：用户显式设置覆盖 template-adapt 的自动档位（注入顺序）', () => {
+  // ① 自动适配先跑：6GB 卡 → '6 GB'
+  const auto = buildWorkflow(adaptedTpl(), { nodeParams: freshNodeParams() }) as Record<string, { inputs: Record<string, unknown> }>
+  assert.equal(auto.p.inputs['显存预设'], '6 GB', '用户没管时保留自动适配值')
+
+  // ② node-inject 后跑：显式值必须覆盖（哪怕它正好等于节点默认 '24 GB'）
+  const manual = buildWorkflow(adaptedTpl(), {
+    nodeParams: { ...freshNodeParams(), upscaleVramPreset: '24 GB' }
+  }) as Record<string, { inputs: Record<string, unknown> }>
+  assert.equal(manual.p.inputs['显存预设'], '24 GB', '显式设置必须压过自动适配')
+
+  // ③ 白名单外的值一律不写（保留自动适配），绝不把非法值漏进工作流
+  for (const dirty of ['48 GB', '24GB', '', '  ']) {
+    const bad = buildWorkflow(adaptedTpl(), {
+      nodeParams: { ...freshNodeParams(), upscaleVramPreset: dirty }
+    }) as Record<string, { inputs: Record<string, unknown> }>
+    assert.equal(bad.p.inputs['显存预设'], '6 GB', `非法值「${dirty}」不能写进工作流`)
+  }
+})
+
+ok('显存预设：白名单与节点 _VRAM_PRESETS 一致', () => {
+  assert.deepEqual([...UPSCALE_VRAM_PRESETS], ['4 GB', '6 GB', '8 GB', '12 GB', '16 GB', '24 GB'])
+})
+
+// ---- 放大重绘采样器 / 调度器：非法值必须被拦下（节点是 combo 白名单，错值 = Value not in list）----
+const samplerTpl = {
+  ...upscaleModeTpl,
+  apiJson: {
+    '1': { class_type: 'CSGlideCastCS', inputs: { h3_data: '{"mode":"ref2va","width":576,"height":320,"length":22}' } },
+    '2': { class_type: 'BanZhang_MMH3_Upscale', inputs: { 步数: 2, 去噪强度: 0.45, 音频重绘强度: 0.3, 采样器: 'euler', 调度器: 'simple' } }
+  }
+}
+const upSettingsSampler = (sampler: string, scheduler: string): never =>
+  ({
+    enabled: true,
+    mode: '倍数',
+    scale: 2,
+    targetWidth: 1280,
+    targetHeight: 704,
+    steps: 2,
+    denoise: 0.45,
+    audioDenoise: 0.3,
+    sampler,
+    scheduler,
+    tileFrames: 107,
+    overlapFrames: 22
+  }) as never
+
+ok('放大重绘采样器/调度器：非法值回退到安全默认，合法值原样放行', () => {
+  const bad = buildWorkflow(samplerTpl, { upscale: upSettingsSampler('eular', 'bong_tangent') }) as Record<string, { inputs: Record<string, unknown> }>
+  assert.equal(bad['2'].inputs['采样器'], 'euler', '非法采样器必须回退 euler')
+  assert.equal(bad['2'].inputs['调度器'], 'simple', '第三方调度器必须回退 simple')
+
+  const good = buildWorkflow(samplerTpl, { upscale: upSettingsSampler('res_multistep', 'beta') }) as Record<string, { inputs: Record<string, unknown> }>
+  assert.equal(good['2'].inputs['采样器'], 'res_multistep')
+  assert.equal(good['2'].inputs['调度器'], 'beta')
+
+  assert.equal(toNodeUpscaleSampler('  euler  '), 'euler', '首尾空格不算非法')
+  assert.equal(toNodeUpscaleSampler(undefined), 'euler')
+  assert.equal(toNodeUpscaleScheduler('karras'), 'karras')
+  assert.equal(toNodeUpscaleScheduler(123), 'simple')
+  // 兜底常量本身必须在白名单内（否则回退值也是非法值）
+  assert.ok((COMFY_SAMPLERS as readonly string[]).includes('euler'))
+  assert.ok((COMFY_SCHEDULERS as readonly string[]).includes('simple'))
 })
 
 console.log(`\nselftest: ${pass} passed, ${fail} failed`)

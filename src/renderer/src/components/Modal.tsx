@@ -35,9 +35,14 @@ export function Modal({
 }): React.JSX.Element {
   const panelRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
-  // onClose 每次渲染都可能是新函数，用 ref 存住，键盘监听只挂一次
+  // onClose 每次渲染都可能是新函数，用 ref 存住，键盘监听只挂一次。
+  // 【不能在渲染期直接赋值 ref】——React 19 的 react-hooks/refs 规则会报
+  // 「Cannot access refs during render」，且并发渲染下可能读到未提交的 ref。
+  // 改到 effect 里同步：监听挂载与 onClose 变化都只更新 ref，不重挂监听。
   const onCloseRef = useRef(onClose)
-  onCloseRef.current = onClose
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
 
   useEffect(() => {
     const token = Symbol('modal')

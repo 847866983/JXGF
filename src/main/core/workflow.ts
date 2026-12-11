@@ -1,4 +1,7 @@
 import type { Template, UpscaleSettings, RifeSettings, NodeParams } from '@shared/types'
+// 值导入必须走相对路径：主进程在 `npm test`（裸 node，无路径别名）下直接跑 .ts，
+// '@shared/*' 只在 type-only 导入里被擦除，一旦带值就会解析失败。
+import { COMFY_SAMPLERS, COMFY_SCHEDULERS } from '../../shared/types.ts'
 import { sanitizeOutputName } from './output-files.ts'
 import { composeDeskText } from './h3-prompt.ts'
 import { applyNodeParams, readNodeParams } from './node-inject.ts'
@@ -632,6 +635,24 @@ export function toNodeUpscaleMode(mode: unknown, fallback: NodeUpscaleMode = '�
 }
 
 /**
+ * 放大重绘「采样器 / 调度器」白名单校验（BanZhang_MMH3_Upscale 的 combo 白名单）。
+ *
+ * 【为什么必须在注入边界拦】节点的「采样器」是 `comfy.samplers.KSampler.SAMPLERS`、
+ * 「调度器」是 `...SCHEDULERS`（banzhang_mmh3_upscale.py:2447-2448）。白名单外的值
+ * ComfyUI 直接报 "Value not in list"，整次生成失败。段参数面板曾经是自由文本框，
+ * 手填错一个字母就炸 —— 这里做唯一的一次校验，非法值回退到节点默认（euler / simple）。
+ */
+export function toNodeUpscaleSampler(name: unknown, fallback: string = 'euler'): string {
+  const raw = typeof name === 'string' ? name.trim() : ''
+  return (COMFY_SAMPLERS as readonly string[]).includes(raw) ? raw : fallback
+}
+
+export function toNodeUpscaleScheduler(name: unknown, fallback: string = 'simple'): string {
+  const raw = typeof name === 'string' ? name.trim() : ''
+  return (COMFY_SCHEDULERS as readonly string[]).includes(raw) ? raw : fallback
+}
+
+/**
  * 放大重绘参数注入（BanZhang_MMH3_Upscale / UpscaleParams）。
  */
 function applyUpscaleParams(clone: Workflow, up: UpscaleSettings): void {
@@ -728,8 +749,8 @@ function applyUpscaleParams(clone: Workflow, up: UpscaleSettings): void {
       if ('步数' in i) i['步数'] = steps
       if ('去噪强度' in i) i['去噪强度'] = denoise
       if ('音频重绘强度' in i) i['音频重绘强度'] = audioDenoise
-      if ('采样器' in i && up.sampler) i['采样器'] = up.sampler
-      if ('调度器' in i && up.scheduler) i['调度器'] = up.scheduler
+      if ('采样器' in i && up.sampler) i['采样器'] = toNodeUpscaleSampler(up.sampler)
+      if ('调度器' in i && up.scheduler) i['调度器'] = toNodeUpscaleScheduler(up.scheduler)
     } else if (ct === 'BanZhang_ImageHiResUpscale') {
       // 图片高清放大（千问/角色四视图模板里焊死了 2×）。
       // 关闭时把倍数压到下限 1.0（这个节点只能放大不能缩小，1 = 原尺寸直通）；
@@ -749,6 +770,12 @@ function applyUpscaleParams(clone: Workflow, up: UpscaleSettings): void {
       if ('放大倍数' in i) i['放大倍数'] = up.enabled ? Math.max(1, up.scale) : 1
       if ('目标宽度' in i) i['目标宽度'] = up.targetWidth
       if ('目标高度' in i) i['目标高度'] = up.targetHeight
+      // 「兆像素」模式的目标像素数（节点：FLOAT 默认 1.0 / 0.1~16）。
+      // 老工程 / segment.ts 的 defaultUpscale 没有这一项 → 用节点默认 1.0，绝不写 NaN。
+      if ('兆像素' in i) {
+        const mp = Number(up.megapixels)
+        i['兆像素'] = Number.isFinite(mp) && mp > 0 ? Math.min(16, Math.max(0.1, mp)) : 1
+      }
       if ('每块帧数' in i) i['每块帧数'] = up.tileFrames
       if ('重叠帧数' in i) i['重叠帧数'] = up.overlapFrames
     }

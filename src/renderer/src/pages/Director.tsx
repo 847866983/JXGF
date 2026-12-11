@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronDown, ChevronRight, Film, ImageIcon, Link2, PenLine, Play, Plus, Save, SlidersHorizontal, Sparkles, Wand2 } from 'lucide-react'
-import type { Episode, Script, Shot, Template, SegmentSettings, StageSamplerOptionsMap } from '@shared/types'
+import type { Episode, Script, Shot, Template, SegmentSettings, StageSamplerOptionsMap, UpscaleSettings, NodeParams } from '@shared/types'
+// 白名单与主进程注入边界（workflow.ts / node-inject.ts）共用同一份常量，界面下拉与实际注入不会两套口径。
+import { COMFY_SAMPLERS, COMFY_SCHEDULERS, UPSCALE_VRAM_PRESETS } from '@shared/types'
 import { DESK_PRESETS, withNodeParamsDefaults } from '@shared/node-params'
 import { useApp } from '../store/app'
 import { PageHeader } from '../components/ui'
@@ -505,6 +507,24 @@ export default function Director(): React.JSX.Element {
     })
   }
 
+  /**
+   * 放大节点「显存预设」（全片一份，写进 episode.nodeParams.upscaleVramPreset）。
+   * 空串 = 自动：删掉字段，node-inject 不写，保留 template-adapt 按本机显存算出的档位。
+   * 选了具体档位 = 手动接管，注入时一定覆盖自动适配值。
+   */
+  const upscaleVramPreset = selectedEpisode.nodeParams?.upscaleVramPreset ?? ''
+  const saveUpscaleVramPreset = async (v: string): Promise<void> => {
+    await persistProject((draft) => {
+      const ep = draft.episodes.find((x) => x.id === selectedEpisode.id)
+      if (!ep) return
+      const np: NodeParams = { ...(ep.nodeParams ?? {}) }
+      if (v) np.upscaleVramPreset = v
+      else delete np.upscaleVramPreset
+      ep.nodeParams = np
+    })
+    showNotice(v ? `放大显存预设已设为「${v}」，下次生成生效` : '放大显存预设已恢复「自动（按本机显存）」')
+  }
+
   const globalPrompt = globalPromptDraft ?? selectedEpisode.globalPrompt ?? ''
 
   const template = pickDirectorTemplate(project.templates, templateId)
@@ -557,6 +577,9 @@ export default function Director(): React.JSX.Element {
       // ② 节点级参数：只覆盖档位管的字段，其余（LoRA / Sigma / 预览 / 视频合成…）保留用户值
       const np = withNodeParamsDefaults(ep.nodeParams)
       ep.nodeParams = {
+        // 先铺用户原值：withNodeParamsDefaults 只认它自己那张字段表，
+        // 不在表里的字段（如放大显存预设 upscaleVramPreset）会被整个丢掉 —— 套档不该清掉用户的手动设置。
+        ...(ep.nodeParams ?? {}),
         ...np,
         memOpt: { ...np.memOpt!, preset: tier.memPreset(gb) },
         selfLift: {
@@ -1171,7 +1194,11 @@ export default function Director(): React.JSX.Element {
       onSave={(np) => {
         void persistProject((draft) => {
           const ep = draft.episodes.find((x) => x.id === selectedEpisode.id)
-          if (ep) ep.nodeParams = np
+          if (!ep) return
+          // NodeParamsPanel 的 withNodeParamsDefaults 只输出它自己那张字段表，
+          // 导演台这边独有的字段（放大显存预设）必须原样带回去，否则面板一保存就被清掉。
+          const keep = ep.nodeParams?.upscaleVramPreset
+          ep.nodeParams = keep ? { ...np, upscaleVramPreset: keep } : np
         })
         showNotice('节点参数已保存，下次生成生效')
         setNodeParamsOpen(false)
@@ -1205,6 +1232,31 @@ export default function Director(): React.JSX.Element {
             onToggle={(k) => void saveGlobalStages({ ...globalStages, [k]: !globalStages[k] })}
             onParam={(k, patch) => void saveStageParam(k, patch)}
           />
+          {/* 放大节点「显存预设」：节点包有这个字段（4/6/8/12/16/24 GB 六档，直接决定空间分块瓦片尺寸），
+              但之前只由 template-adapt 按本机显存自动写死，界面上改不了 —— 这里补一个手动档位。 */}
+          <div className="mt-4 rounded-lg border border-white/5 bg-white/[0.02] p-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="label mb-0 whitespace-nowrap">放大显存预设</label>
+              <select
+                className="field w-56"
+                value={upscaleVramPreset}
+                onChange={(e) => void saveUpscaleVramPreset(e.target.value)}
+              >
+                <option value="">自动（按本机显存）</option>
+                {upscaleVramPreset !== '' &&
+                  !(UPSCALE_VRAM_PRESETS as readonly string[]).includes(upscaleVramPreset) && (
+                    <option value={upscaleVramPreset}>{upscaleVramPreset} · 不在节点白名单，生成时按自动处理</option>
+                  )}
+                {UPSCALE_VRAM_PRESETS.map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+              <span className="text-[11px] text-slate-600">
+                决定放大重绘的空间分块瓦片尺寸：档位越大瓦片越大、切块越少、拼贴感越轻，但峰值显存越高。
+                「自动」= 保持按本机显存自动取档；手动选档后一定覆盖自动值。
+              </span>
+            </div>
+          </div>
         </div>
       </div>
     )
@@ -1322,7 +1374,7 @@ export default function Director(): React.JSX.Element {
           onUnbindRef={(name, tag) => {
             if (!curShot) return
             const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-            let next = curPrompt
+            const next = curPrompt
               .split(new RegExp(esc(name.trim()), 'g'))
               .join('')
               .split(new RegExp(`${esc(tag)}(?!\\d)`, 'g'))
@@ -1525,27 +1577,50 @@ function SegmentParamsModal({
           <div className="grid grid-cols-4 gap-2">
             <div>
               <label className="label">模式</label>
-              <select className="field" value={s.upscale.mode} onChange={(e) => setUp('mode', e.target.value as '倍数' | '目标尺寸')}>
+              <select className="field" value={s.upscale.mode} onChange={(e) => setUp('mode', e.target.value as UpscaleSettings['mode'])}>
                 <option value="倍数">按倍数</option>
                 <option value="目标尺寸">目标尺寸</option>
+                <option value="兆像素">兆像素</option>
               </select>
             </div>
             {numField('放大倍数', s.upscale.scale, (n) => setUp('scale', n), 0.1)}
             {numField('目标宽', s.upscale.targetWidth, (n) => setUp('targetWidth', n))}
             {numField('目标高', s.upscale.targetHeight, (n) => setUp('targetHeight', n))}
+            {/* 「兆像素」模式专用：老工程没有这一项时按节点默认 1.0 显示 */}
+            {numField('兆像素', s.upscale.megapixels ?? 1, (n) => setUp('megapixels', n), 0.1)}
             {numField('重绘步数', s.upscale.steps, (n) => setUp('steps', n))}
             {numField('去噪强度', s.upscale.denoise, (n) => setUp('denoise', n), 0.05)}
             {numField('音频重绘', s.upscale.audioDenoise, (n) => setUp('audioDenoise', n), 0.05)}
             {numField('每块帧数', s.upscale.tileFrames, (n) => setUp('tileFrames', n))}
             {numField('重叠帧数', s.upscale.overlapFrames, (n) => setUp('overlapFrames', n))}
+            {/* 采样器 / 调度器：节点侧是 comfy.samplers 的 combo 白名单，
+                原来这里是自由文本框，手填错一个字母 ComfyUI 就报 "Value not in list" 直接失败。
+                改成下拉，且主进程注入边界还会再校验一次（非法值回退 euler / simple）。 */}
             <div>
               <label className="label">采样器</label>
-              <input className="field" value={s.upscale.sampler} onChange={(e) => setUp('sampler', e.target.value)} />
+              <select className="field" value={s.upscale.sampler} onChange={(e) => setUp('sampler', e.target.value)}>
+                {!COMFY_SAMPLERS.includes(s.upscale.sampler as (typeof COMFY_SAMPLERS)[number]) && (
+                  <option value={s.upscale.sampler}>{s.upscale.sampler || '（空）'} · 不在白名单，生成时回退 euler</option>
+                )}
+                {COMFY_SAMPLERS.map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="label">调度器</label>
-              <input className="field" value={s.upscale.scheduler} onChange={(e) => setUp('scheduler', e.target.value)} />
+              <select className="field" value={s.upscale.scheduler} onChange={(e) => setUp('scheduler', e.target.value)}>
+                {!COMFY_SCHEDULERS.includes(s.upscale.scheduler as (typeof COMFY_SCHEDULERS)[number]) && (
+                  <option value={s.upscale.scheduler}>{s.upscale.scheduler || '（空）'} · 不在白名单，生成时回退 simple</option>
+                )}
+                {COMFY_SCHEDULERS.map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
             </div>
+          </div>
+          <div className="mt-1 text-[11px] text-slate-600">
+            采样器建议保持 euler：节点的空间分块逐步同步路径只认 euler，其它采样器会退化成逐块独立采样，容易出接缝 / 分身。
           </div>
         </section>
 
@@ -1609,6 +1684,12 @@ function SegmentParamsModal({
           </div>
           <div className="mt-1 text-[11px] text-slate-600">
             参考图：用分镜引用资产的绑定图；视频参考：用上一段成片当参考；纯文生：不带任何参考。
+          </div>
+          <div className="mt-1 text-[11px] text-slate-600">
+            ⚠ 「纯文生」的实际口径：后端 H3 导演台只认「首/尾帧」与「多参考」两种模式，没有独立的纯文生模式。
+            选「纯文生」时软件仍走「多参考」模式，但会把媒体架里的参考图 / 参考视频 / 指定文件全部清空，
+            于是画面完全由提示词与随机种子决定（节点侧会提示「参考素材是空的」，只是告警、不拦下）。
+            画面可控性因此低于「参考图」模式，属预期行为。
           </div>
         </section>
 

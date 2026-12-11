@@ -12,6 +12,14 @@ import { readSkillMain, listSkillRefs, readSkillRef, lintScriptPath } from './sk
 
 const execFileP = promisify(execFile)
 
+/** 用户主动取消对话时抛出（不当作错误上报） */
+export class AiCancelledError extends Error {
+  constructor() {
+    super('AI 对话已取消')
+    this.name = 'AiCancelledError'
+  }
+}
+
 interface ChatMsg {
   role: 'system' | 'user' | 'assistant' | 'tool'
   content: string | null
@@ -194,10 +202,30 @@ export class AiAssistant {
   private store: ProjectStore
   private skillsRoot: string
   private changed = false
+  /** 当前进行中的对话的取消器；cancel() 时 abort 掉正在等待的 fetch 与工具循环 */
+  private activeController: AbortController | null = null
 
   constructor(store: ProjectStore, skillsRoot: string) {
     this.store = store
     this.skillsRoot = skillsRoot
+  }
+
+  /** 中断正在进行的对话（网络请求 + 后续工具调用）。没有进行中的对话时返回 false。 */
+  cancel(): boolean {
+    const c = this.activeController
+    if (!c) return false
+    try {
+      c.abort()
+    } catch {
+      // abort 本身不会抛，兜底以防万一
+    }
+    return true
+  }
+
+  /** 判断一个错误是否来自用户取消（IPC 层据此不把它当错误上报） */
+  isCancelled(err: unknown): boolean {
+    if (err instanceof AiCancelledError) return true
+    return err instanceof Error && err.name === 'AiCancelledError'
   }
 
   private project(): Project {
@@ -227,29 +255,38 @@ export class AiAssistant {
     return head + body + refsLine
   }
 
-  private async callLLM(provider: AiProvider, messages: ChatMsg[]): Promise<ChatMsg> {
+  private async callLLM(provider: AiProvider, messages: ChatMsg[], signal?: AbortSignal): Promise<ChatMsg> {
     if (!provider.baseUrl) throw new Error('AI 接口地址未填写')
     if (!provider.model) throw new Error('模型名未填写（点「拉取模型」可从网关自动获取）')
     const url = buildChatUrl(provider.baseUrl)
     // 本地网关常免鉴权：有 Key 才带 Authorization
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
     if (provider.apiKey) headers.Authorization = `Bearer ${provider.apiKey}`
+    // 用户取消信号与 180s 硬超时合并：任一触发都会中断这次请求
+    const timeoutSignal = AbortSignal.timeout(180_000)
+    const combined = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal
     let res: Response
     try {
       res = await fetch(url, {
         method: 'POST',
         headers,
         body: JSON.stringify({ model: provider.model, messages, tools: TOOLS, tool_choice: 'auto', temperature: 0.3 }),
-        signal: AbortSignal.timeout(180_000)
+        signal: combined
       })
     } catch (err) {
+      // 只有「用户点了停止」才算取消；180s 硬超时仍然按连接失败/超时报错
+      if (signal?.aborted) throw new AiCancelledError()
       throw new Error(`无法连接 AI 接口（${url}）：${String((err as Error).message ?? err)}`)
     }
+    if (signal?.aborted) throw new AiCancelledError()
     if (!res.ok) {
       const t = await res.text().catch(() => '')
       throw new Error(`AI 接口 ${res.status}（${url}）：${t.slice(0, 400)}`)
     }
-    const data = (await res.json()) as { choices?: { message?: ChatMsg }[] }
+    const data = (await res.json().catch((err) => {
+      if (signal?.aborted) throw new AiCancelledError()
+      throw new Error(`AI 接口返回内容解析失败（${url}）：${String((err as Error).message ?? err)}`)
+    })) as { choices?: { message?: ChatMsg }[] }
     const msg = data.choices?.[0]?.message
     if (!msg) throw new Error('AI 接口未返回内容（请检查该地址是否为 OpenAI 兼容接口）')
     // 推理模型可能只返回 reasoning_content，content 为 null；兜底取可读文本
@@ -336,43 +373,72 @@ export class AiAssistant {
     }
   }
 
-  async chat(provider: AiProvider, history: { role: 'user' | 'assistant'; content: string }[], emit: Emit): Promise<{ content: string; changed: boolean }> {
+  /**
+   * 多轮工具调用对话。
+   * 取消（cancel()）时**不抛错**，而是返回 `{ cancelled: true, content: '' }`：
+   * 渲染层据此不把半截回复写进对话历史；已经由工具写进工程的内容照常 flush。
+   */
+  async chat(
+    provider: AiProvider,
+    history: { role: 'user' | 'assistant'; content: string }[],
+    emit: Emit
+  ): Promise<{ content: string; changed: boolean; cancelled?: boolean }> {
     this.changed = false
-    const project = this.project()
-    const messages: ChatMsg[] = [{ role: 'system', content: await this.buildSystem() }]
-    for (const h of history) messages.push({ role: h.role, content: h.content })
-
-    const maxSteps = 10
-    for (let step = 0; step < maxSteps; step++) {
-      emit({ type: 'status', text: step === 0 ? '思考中…' : '继续处理…' })
-      const msg = await this.callLLM(provider, messages)
-      const toolCalls = (msg.tool_calls ?? []) as { id: string; function: { name: string; arguments: string } }[]
-      if (!toolCalls.length) {
-        return { content: String(msg.content ?? ''), changed: this.changed }
-      }
-      // 记录 assistant 的 tool_calls
-      messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: msg.tool_calls })
-      for (const tc of toolCalls) {
-        let args: Record<string, unknown> = {}
-        try {
-          args = JSON.parse(tc.function.arguments || '{}')
-        } catch {
-          args = {}
-        }
-        emit({ type: 'tool', name: tc.function.name, args, summary: this.describeTool(tc.function.name, args) })
-        let result: unknown
-        try {
-          result = await this.runTool(tc.function.name, args, project)
-        } catch (err) {
-          result = { error: String((err as Error).message ?? err) }
-        }
-        messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) })
-      }
+    const controller = new AbortController()
+    this.activeController = controller
+    const signal = controller.signal
+    const throwIfCancelled = (): void => {
+      if (signal.aborted) throw new AiCancelledError()
     }
-    // 超过步数：让模型基于已有信息收尾
-    messages.push({ role: 'user', content: '请基于以上信息给出最终结果。' })
-    const finalMsg = await this.callLLM(provider, messages)
-    return { content: String(finalMsg.content ?? ''), changed: this.changed }
+    try {
+      const project = this.project()
+      const messages: ChatMsg[] = [{ role: 'system', content: await this.buildSystem() }]
+      for (const h of history) messages.push({ role: h.role, content: h.content })
+
+      const maxSteps = 10
+      for (let step = 0; step < maxSteps; step++) {
+        throwIfCancelled()
+        emit({ type: 'status', text: step === 0 ? '思考中…' : '继续处理…' })
+        const msg = await this.callLLM(provider, messages, signal)
+        const toolCalls = (msg.tool_calls ?? []) as { id: string; function: { name: string; arguments: string } }[]
+        if (!toolCalls.length) {
+          return { content: String(msg.content ?? ''), changed: this.changed }
+        }
+        // 记录 assistant 的 tool_calls
+        messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: msg.tool_calls })
+        for (const tc of toolCalls) {
+          throwIfCancelled()
+          let args: Record<string, unknown> = {}
+          try {
+            args = JSON.parse(tc.function.arguments || '{}')
+          } catch {
+            args = {}
+          }
+          emit({ type: 'tool', name: tc.function.name, args, summary: this.describeTool(tc.function.name, args) })
+          let result: unknown
+          try {
+            result = await this.runTool(tc.function.name, args, project)
+          } catch (err) {
+            result = { error: String((err as Error).message ?? err) }
+          }
+          throwIfCancelled()
+          messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) })
+        }
+      }
+      // 超过步数：让模型基于已有信息收尾
+      throwIfCancelled()
+      messages.push({ role: 'user', content: '请基于以上信息给出最终结果。' })
+      const finalMsg = await this.callLLM(provider, messages, signal)
+      return { content: String(finalMsg.content ?? ''), changed: this.changed }
+    } catch (err) {
+      if (this.isCancelled(err) || signal.aborted) {
+        // 取消：内容留空，渲染层不会写历史；changed 照常回报（工具可能已经改过工程）
+        return { content: '', changed: this.changed, cancelled: true }
+      }
+      throw err
+    } finally {
+      if (this.activeController === controller) this.activeController = null
+    }
   }
 
   /**

@@ -65,6 +65,12 @@ interface AppState {
   openProject: (id: string) => Promise<void>
   createProject: (name: string) => Promise<void>
   saveProject: (project: Project) => Promise<void>
+  /** 改名：目标是当前打开的工程时同步刷新渲染层快照 */
+  renameProject: (id: string, name: string) => Promise<void>
+  /** 删除工程；若删的是当前打开的工程，渲染层同步清空 project（各页面回落到 NoProject 空态）。返回被取消/清掉的任务数 */
+  deleteProject: (id: string) => Promise<{ active: number; cancelled: number; removed: number }>
+  /** 复制工程，返回新工程（不切换当前工程） */
+  duplicateProject: (id: string, name?: string) => Promise<Project>
   importTemplate: (name: string, kind: 'image' | 'video' | undefined, apiJson: unknown) => Promise<void>
   refreshJobs: () => Promise<void>
   loadUpdate: () => Promise<void>
@@ -154,6 +160,28 @@ export const useApp = create<AppState>((set, get) => ({
     const saved = await window.api.projectSave(project)
     set({ project: saved })
   },
+
+  renameProject: async (id, name) => {
+    const updated = await window.api.projectRename(id, name)
+    if (get().project?.id === id) set({ project: updated })
+  },
+
+  deleteProject: async (id) => {
+    const r = await window.api.projectDelete(id)
+    if (get().project?.id === id) set({ project: null })
+    try {
+      if (localStorage.getItem('jxgf:lastProject') === id) localStorage.removeItem('jxgf:lastProject')
+    } catch {
+      // ignore
+    }
+    return {
+      active: r.active ?? 0,
+      cancelled: r.cancelled ?? 0,
+      removed: r.removed ?? 0
+    }
+  },
+
+  duplicateProject: async (id, name) => window.api.projectDuplicate(id, name),
 
   importTemplate: async (name, kind, apiJson) => {
     const tpl = (await window.api.projectImportTemplate({ name, kind, apiJson })) as Template

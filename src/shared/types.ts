@@ -178,6 +178,15 @@ export interface NodeParams {
   preDecodeSteps?: number
   /** MMH3_UpscaleParams：预显影强度 */
   preDecodeStrength?: number
+  /**
+   * MMH3_UpscaleParams：显存预设（4/6/8/12/16/24 GB），直接决定空间分块瓦片尺寸。
+   *
+   * 【语义】undefined = 用户没管 → node-inject 不写这个字段，
+   * 保留 template-adapt 按本机显存算出的自动档位；
+   * 显式给了值（哪怕正好等于节点默认的 '24 GB'）= 用户手动接管 → 一定写入，覆盖自动适配。
+   * （不能用「与出厂默认不同才写」：那样在 8GB 卡上用户手动选 '24 GB' 也压不过自动写下的 '8 GB'。）
+   */
+  upscaleVramPreset?: string
 }
 
 export interface Episode {
@@ -230,13 +239,74 @@ export interface ShotOutput {
   createdAt: string
 }
 
+/**
+ * ComfyUI 标准采样器白名单（`comfy.samplers.KSampler.SAMPLERS` 的长期稳定子集）。
+ *
+ * 【为什么必须有】BanZhang_MMH3_Upscale 的「采样器」是 combo 白名单，
+ * 传白名单外的值 ComfyUI 直接报 "Value not in list"、整次生成失败。
+ * 界面上是自由文本框时用户手填错一个字母就炸，所以注入边界必须再校验一次。
+ * 只收长期存在的标准名：新版 ComfyUI 独有的实验名（如 seeds_2 / exp_heun_2_x0）
+ * 一律不收 —— 老版本 ComfyUI 上没有它们，收进来反而会制造新的 Value not in list。
+ */
+export const COMFY_SAMPLERS = [
+  'euler',
+  'euler_ancestral',
+  'heun',
+  'heunpp2',
+  'dpm_2',
+  'dpm_2_ancestral',
+  'lms',
+  'dpm_fast',
+  'dpm_adaptive',
+  'dpmpp_2s_ancestral',
+  'dpmpp_sde',
+  'dpmpp_sde_gpu',
+  'dpmpp_2m',
+  'dpmpp_2m_sde',
+  'dpmpp_2m_sde_gpu',
+  'dpmpp_3m_sde',
+  'dpmpp_3m_sde_gpu',
+  'ddpm',
+  'lcm',
+  'ddim',
+  'uni_pc',
+  'uni_pc_bh2',
+  'res_multistep',
+  'sa_solver'
+] as const
+
+/** ComfyUI 标准调度器白名单（`comfy.samplers.KSampler.SCHEDULERS`，逐字一致）。 */
+export const COMFY_SCHEDULERS = [
+  'simple',
+  'sgm_uniform',
+  'karras',
+  'exponential',
+  'ddim_uniform',
+  'beta',
+  'normal',
+  'linear_quadratic',
+  'kl_optimal'
+] as const
+
+/**
+ * BanZhang_MMH3_UpscaleParams「显存预设」白名单（banzhang_mmh3_upscale.py 的 _VRAM_PRESETS）。
+ * 直接决定空间分块瓦片尺寸：显存越大瓦片越大、切块越少、拼贴感越轻。
+ */
+export const UPSCALE_VRAM_PRESETS = ['4 GB', '6 GB', '8 GB', '12 GB', '16 GB', '24 GB'] as const
+
 /** 放大重绘参数（映射 BanZhang_MMH3_Upscale / UpscaleParams） */
 export interface UpscaleSettings {
   enabled: boolean
-  mode: '倍数' | '目标尺寸'
+  /** '兆像素' = 按目标百万像素数放大（节点白名单：按倍数 / 目标尺寸 / 兆像素） */
+  mode: '倍数' | '目标尺寸' | '兆像素'
   scale: number
   targetWidth: number
   targetHeight: number
+  /**
+   * 「兆像素」模式的目标像素数（百万像素）。节点 INPUT_TYPES：FLOAT 默认 1.0 / 0.1~16。
+   * 选填：老工程 / segment.ts 的 defaultUpscale 没有这一项时按节点默认 1.0 注入。
+   */
+  megapixels?: number
   steps: number
   denoise: number
   audioDenoise: number

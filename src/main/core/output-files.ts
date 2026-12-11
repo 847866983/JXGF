@@ -72,6 +72,7 @@ export function sanitizeOutputName(name: string, d = new Date()): string {
   // 其它未知占位符直接去掉，避免残留非法字符
   n = n.replace(/%[A-Za-z_]+:[^%]*%/g, '')
   // Windows 非法字符 -> 下划线
+  // eslint-disable-next-line no-control-regex -- 故意匹配控制字符：文件名里出现 \x00-\x1f 本来就是要清理的目标
   n = n.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
   n = n.replace(/\s+/g, ' ').trim()
   n = n.replace(/^\.+/, '')

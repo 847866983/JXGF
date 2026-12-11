@@ -293,6 +293,36 @@ function registerIpc(): void {
     return project
   })
   ipcMain.handle(CH.projectSave, (_e, project: Project) => store.save(project))
+
+  // ---- 工程生命周期：改名 / 删除 / 复制（都在主进程做路径安全校验）----
+  ipcMain.handle(CH.projectRename, async (_e, payload: { id: string; name: string }) => {
+    if (!payload?.id) throw new Error('缺少工程 id')
+    return store.rename(payload.id, payload.name)
+  })
+  ipcMain.handle(CH.projectDelete, async (_e, payload: { id: string }) => {
+    if (!payload?.id) throw new Error('缺少工程 id')
+    const id = payload.id
+    // 顺序很重要：先让队列放弃这个工程（取消排队/在跑任务、阻止产物归档回已删目录），再删目录。
+    // 否则在跑任务收尾时会用 mediaDirFor(id) 把刚删掉的目录重新建出来。
+    const active = jobs.activeCountForProject(id)
+    const dropped = jobs.dropProject(id)
+    await store.remove(id)
+    if (dropped.cancelled > 0) {
+      // 残留窄窗口：删除瞬间若有下载正在写文件，目录可能被重建 —— 后台再静默补删两轮
+      const again = async (ms: number): Promise<void> => {
+        await new Promise((r) => setTimeout(r, ms))
+        await store.purgeIfExists(id).catch(() => undefined)
+      }
+      void again(1500)
+        .then(() => again(4000))
+        .catch(() => undefined)
+    }
+    return { ok: true, active, cancelled: dropped.cancelled, removed: dropped.removed }
+  })
+  ipcMain.handle(CH.projectDuplicate, async (_e, payload: { id: string; name?: string }) => {
+    if (!payload?.id) throw new Error('缺少工程 id')
+    return store.duplicate(payload.id, payload.name)
+  })
   // 返回主进程当前项目的深拷贝：渲染层 persistProject 用它做 base，
   // 避免用旧快照覆盖主进程 side-effect 写入（如生成完成后写回的 shot.outputs）
   ipcMain.handle(CH.projectGetCurrent, () => store.snapshot())
@@ -502,6 +532,9 @@ function registerIpc(): void {
     return aiAssistant.extractCharacters(provider, String(payload?.text ?? ''))
   })
 
+  // 中断正在进行的 AI 对话（渲染层「停止」按钮）。chat() 取消后返回 cancelled:true，不会当成错误。
+  ipcMain.handle(CH.aiCancel, () => aiAssistant.cancel())
+
   // 本地图片/视频读取成 data URL（供渲染进程预览，避开 file:// 安全限制）。
   // 视频走 base64 会放大 1.33 倍，限制 200MB 防止内存爆炸（更大文件请走 appmedia:// 流式）。
   ipcMain.handle(CH.mediaDataUrl, async (_e, p: string) => {
@@ -634,6 +667,8 @@ function registerIpc(): void {
   ipcMain.handle(CH.jobList, () => jobs.list())
   ipcMain.handle(CH.jobCancel, (_e, jobId: string) => jobs.cancel(jobId))
   ipcMain.handle(CH.jobRetry, (_e, jobId: string) => jobs.retry(jobId))
+  // 清除已完成 / 已取消的历史记录（队列页「清除已完成」）
+  ipcMain.handle(CH.jobClearFinished, () => jobs.clearFinished())
 
   ipcMain.handle(CH.updateInfo, () => updater.getInfo())
   ipcMain.handle(CH.updateCheck, () => updater.check())
@@ -685,6 +720,10 @@ app.whenReady().then(() => {
         : path.join(root, 'models')
     }
   )
+
+  // 队列持久化：全局 jobs.json（任务跨工程，不是每个工程一份）。
+  // 启动即同步读盘恢复历史；上次没跑完的任务标记为「软件重启，任务已中断」，由用户手动重试。
+  jobs.initPersistence(path.join(app.getPath('userData'), 'jobs.json'))
 
   updater.setEmitter((payload) => push(payload))
 

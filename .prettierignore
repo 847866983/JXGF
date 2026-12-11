@@ -1,0 +1,10 @@
+out/
+dist/
+release/
+release-*/
+node_modules/
+logs/
+_backup-workflows/
+scripts/_archive/
+pnpm-lock.yaml
+*.md

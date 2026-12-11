@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
 import type { Episode, Scene, Script, Shot } from '@shared/types'
 import { useApp } from '../store/app'
@@ -7,6 +7,7 @@ import { NoProject } from '../components/NoProject'
 import { ShotStatusBadge } from '../components/badges'
 import { ShotEditor, type ShotPatch } from '../components/ShotEditor'
 import { Modal } from '../components/Modal'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { persistProject } from '../components/mutate'
 
 const byIndex = (a: { index: number }, b: { index: number }): number => a.index - b.index
@@ -19,6 +20,18 @@ export default function Storyboard(): React.JSX.Element {
   const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null)
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null)
   const [editingShotId, setEditingShotId] = useState<string | null>(null)
+
+  // 删除类确认弹窗（替代原生 window.confirm / window.alert）
+  const [lastScriptAlert, setLastScriptAlert] = useState(false)
+  const [pendingScript, setPendingScript] = useState<{ id: string; name: string; epCount: number } | null>(null)
+  const [pendingEpisode, setPendingEpisode] = useState<{
+    id: string
+    title: string
+    scCount: number
+    shotCount: number
+  } | null>(null)
+  /** 删除进行中：防止用户连点触发两次级联删除 */
+  const deleteBusy = useRef(false)
 
   if (!project) {
     return (
@@ -89,46 +102,72 @@ export default function Storyboard(): React.JSX.Element {
     })
   }
 
-  /** 删除剧本（级联其下所有剧集/场次/分镜）；最后一个剧本不允许删除 */
-  const deleteScript = async (id: string): Promise<void> => {
+  /** 请求删除剧本（级联其下所有剧集/场次/分镜）；最后一个剧本不允许删除 */
+  const requestDeleteScript = (id: string): void => {
+    if (deleteBusy.current) return
     const target = project?.scripts.find((s) => s.id === id)
     if (!target) return
     if ((project?.scripts.length ?? 0) <= 1) {
-      window.alert('项目至少要保留一个剧本，不能删除最后一个')
+      setLastScriptAlert(true)
       return
     }
+    if (pendingScript || pendingEpisode) return
     const epCount = project?.episodes.filter((e) => e.scriptId === id).length ?? 0
-    if (!window.confirm(`确定删除剧本「${target.name}」吗？\n其下 ${epCount} 集及所有场次、分镜都会一并删除，此操作无法撤销。`)) return
-    await persistProject((draft) => {
-      const epIds = new Set(draft.episodes.filter((e) => e.scriptId === id).map((e) => e.id))
-      const sceneIds = new Set(draft.scenes.filter((sc) => epIds.has(sc.episodeId)).map((sc) => sc.id))
-      draft.scripts = draft.scripts.filter((s) => s.id !== id)
-      draft.episodes = draft.episodes.filter((e) => e.scriptId !== id)
-      draft.scenes = draft.scenes.filter((sc) => !epIds.has(sc.episodeId))
-      draft.shots = draft.shots.filter((sh) => !sceneIds.has(sh.sceneId))
-      if (draft.settings.activeScriptId === id) draft.settings.activeScriptId = draft.scripts[0]?.id ?? null
-      if (draft.settings.activeEpisodeId && epIds.has(draft.settings.activeEpisodeId)) {
-        draft.settings.activeEpisodeId = draft.episodes[0]?.id ?? null
-      }
-    })
-    resetSelection()
+    setPendingScript({ id, name: target.name, epCount })
   }
 
-  /** 删除剧集（级联其下所有场次/分镜） */
-  const deleteEpisode = async (episodeId: string, title: string): Promise<void> => {
+  /** 确认后真正执行删除剧本（级联） */
+  const confirmDeleteScript = async (id: string): Promise<void> => {
+    if (deleteBusy.current) return
+    deleteBusy.current = true
+    setPendingScript(null)
+    try {
+      await persistProject((draft) => {
+        const epIds = new Set(draft.episodes.filter((e) => e.scriptId === id).map((e) => e.id))
+        const sceneIds = new Set(draft.scenes.filter((sc) => epIds.has(sc.episodeId)).map((sc) => sc.id))
+        draft.scripts = draft.scripts.filter((s) => s.id !== id)
+        draft.episodes = draft.episodes.filter((e) => e.scriptId !== id)
+        draft.scenes = draft.scenes.filter((sc) => !epIds.has(sc.episodeId))
+        draft.shots = draft.shots.filter((sh) => !sceneIds.has(sh.sceneId))
+        if (draft.settings.activeScriptId === id) draft.settings.activeScriptId = draft.scripts[0]?.id ?? null
+        if (draft.settings.activeEpisodeId && epIds.has(draft.settings.activeEpisodeId)) {
+          draft.settings.activeEpisodeId = draft.episodes[0]?.id ?? null
+        }
+      })
+      resetSelection()
+    } finally {
+      deleteBusy.current = false
+    }
+  }
+
+  /** 请求删除剧集（级联其下所有场次/分镜） */
+  const requestDeleteEpisode = (episodeId: string, title: string): void => {
+    if (deleteBusy.current) return
     const ep = project?.episodes.find((e) => e.id === episodeId)
     if (!ep) return
+    if (pendingScript || pendingEpisode) return
     const scCount = project?.scenes.filter((s) => s.episodeId === episodeId).length ?? 0
     const shotCount = project?.shots.filter((sh) => project.scenes.some((s) => s.id === sh.sceneId && s.episodeId === episodeId)).length ?? 0
-    if (!window.confirm(`确定删除「${title}」吗？\n其下 ${scCount} 场、${shotCount} 个分镜会一并删除，此操作无法撤销。`)) return
-    await persistProject((draft) => {
-      const sceneIds = new Set(draft.scenes.filter((s) => s.episodeId === episodeId).map((s) => s.id))
-      draft.episodes = draft.episodes.filter((e) => e.id !== episodeId)
-      draft.scenes = draft.scenes.filter((s) => s.episodeId !== episodeId)
-      draft.shots = draft.shots.filter((sh) => !sceneIds.has(sh.sceneId))
-      if (draft.settings.activeEpisodeId === episodeId) draft.settings.activeEpisodeId = draft.episodes[0]?.id ?? null
-    })
-    if (selectedEpisodeId === episodeId) resetSelection()
+    setPendingEpisode({ id: episodeId, title, scCount, shotCount })
+  }
+
+  /** 确认后真正执行删除剧集（级联） */
+  const confirmDeleteEpisode = async (episodeId: string): Promise<void> => {
+    if (deleteBusy.current) return
+    deleteBusy.current = true
+    setPendingEpisode(null)
+    try {
+      await persistProject((draft) => {
+        const sceneIds = new Set(draft.scenes.filter((s) => s.episodeId === episodeId).map((s) => s.id))
+        draft.episodes = draft.episodes.filter((e) => e.id !== episodeId)
+        draft.scenes = draft.scenes.filter((s) => s.episodeId !== episodeId)
+        draft.shots = draft.shots.filter((sh) => !sceneIds.has(sh.sceneId))
+        if (draft.settings.activeEpisodeId === episodeId) draft.settings.activeEpisodeId = draft.episodes[0]?.id ?? null
+      })
+      if (selectedEpisodeId === episodeId) resetSelection()
+    } finally {
+      deleteBusy.current = false
+    }
   }
 
   const createEpisode = async (): Promise<void> => {
@@ -303,7 +342,7 @@ export default function Storyboard(): React.JSX.Element {
                       className="text-slate-500 opacity-0 transition-opacity hover:text-red-400 group-hover:opacity-100"
                       onClick={(e) => {
                         e.stopPropagation()
-                        void deleteScript(s.id)
+                        requestDeleteScript(s.id)
                       }}
                       title="删除剧本（含其下剧集/场次/分镜）"
                     >
@@ -386,7 +425,7 @@ export default function Storyboard(): React.JSX.Element {
                           className="shrink-0 rounded px-1 py-0.5 text-slate-500 hover:bg-white/[0.06] hover:text-red-400"
                           onClick={(e) => {
                             e.stopPropagation()
-                            void deleteEpisode(ep.id, ep.title)
+                            requestDeleteEpisode(ep.id, ep.title)
                           }}
                           title="删除剧集（含其下场次/分镜）"
                         >
@@ -473,6 +512,44 @@ export default function Storyboard(): React.JSX.Element {
           </div>
         </div>
       </div>
+
+      {/* 删除剧本确认（级联删除，不可撤销） */}
+      {pendingScript && (
+        <ConfirmDialog
+          title="删除剧本"
+          message={`确定删除剧本「${pendingScript.name}」吗？\n其下 ${pendingScript.epCount} 集及所有场次、分镜都会一并删除，此操作无法撤销。`}
+          confirmText="删除剧本"
+          cancelText="取消"
+          danger
+          onConfirm={() => void confirmDeleteScript(pendingScript.id)}
+          onCancel={() => setPendingScript(null)}
+        />
+      )}
+
+      {/* 删除剧集确认（级联删除，不可撤销） */}
+      {pendingEpisode && (
+        <ConfirmDialog
+          title="删除剧集"
+          message={`确定删除「${pendingEpisode.title}」吗？\n其下 ${pendingEpisode.scCount} 场、${pendingEpisode.shotCount} 个分镜会一并删除，此操作无法撤销。`}
+          confirmText="删除剧集"
+          cancelText="取消"
+          danger
+          onConfirm={() => void confirmDeleteEpisode(pendingEpisode.id)}
+          onCancel={() => setPendingEpisode(null)}
+        />
+      )}
+
+      {/* 提示：至少保留一个剧本（alert 变体，只有一个「知道了」按钮） */}
+      {lastScriptAlert && (
+        <ConfirmDialog
+          title="无法删除最后一个剧本"
+          message="项目至少要保留一个剧本。可以先新建一个剧本，再删除这个。"
+          confirmText="知道了"
+          cancelText={null}
+          onConfirm={() => setLastScriptAlert(false)}
+          onCancel={() => setLastScriptAlert(false)}
+        />
+      )}
 
       {/* 分镜编辑弹窗 */}
       {editingShot && (

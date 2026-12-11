@@ -47,6 +47,25 @@ interface QueuedJob {
   attempt: number
 }
 
+/** 落盘的一条记录：任务快照 + 原始参数（重启后「重试」要靠它重新入队） */
+interface PersistedJob {
+  info: JobInfo
+  params?: JobParams
+  /** 提交任务时的工程 id（JobInfo 不带，落盘保留以便删除工程时清理对应任务） */
+  projectId?: string
+}
+
+interface JobsFile {
+  version: 1
+  jobs: PersistedJob[]
+}
+
+/** 历史记录（done / failed / cancelled）最多保留条数，超出的按时间从旧到新丢弃 */
+const HISTORY_LIMIT = 200
+
+/** 重启后把「没跑完」的任务标成失败时写的错误文案（队列页据此给出专门提示） */
+export const RESTART_INTERRUPTED_ERROR = '软件重启，任务已中断（ComfyUI 侧可能仍在执行，确认后再点「重试」）'
+
 type Emit = (type: 'job:updated' | 'job:progress', payload: Record<string, unknown>) => void
 
 /**
@@ -68,11 +87,150 @@ export class JobManager {
   private jobParams = new Map<string, JobParams>()
   /** 生成时按需查 ComfyUI 模型根目录，用于缺失 LoRA 降级（不持久化，只作用于本次生成的工作流副本） */
   private readonly modelsRootProvider?: () => string | null
+  /** 全局 jobs.json 路径；未调用 initPersistence 时为 null（不落盘，行为与旧版一致） */
+  private jobsFile: string | null = null
+  /** 串行写盘链：保证并发状态变化不会互相覆盖，也不会阻塞生成主流程 */
+  private persistChain: Promise<void> = Promise.resolve()
+  /** jobId → 提交时的工程 id（JobInfo 不带 projectId，删除工程时要靠它定位任务） */
+  private jobProject = new Map<string, string>()
+  /** 已被删除的工程 id：在跑任务据此放弃归档，避免把已删工程的 media 目录重新建出来 */
+  private droppedProjects = new Set<string>()
 
   constructor(store: ProjectStore, emit: Emit, modelsRootProvider?: () => string | null) {
     this.store = store
     this.emit = emit
     this.modelsRootProvider = modelsRootProvider
+  }
+
+  /**
+   * 启用队列持久化：传入全局 jobs.json 的完整路径。
+   * 同步读盘恢复（避免「恢复还没读完就入队」的竞态），之后每次状态变化落盘。
+   */
+  initPersistence(file: string): void {
+    this.jobsFile = file
+    this.restore()
+  }
+
+  /** 启动恢复：读 jobs.json；上次没跑完（queued / running）的一律标成 failed，不自动重跑 */
+  private restore(): void {
+    const file = this.jobsFile
+    if (!file) return
+    try {
+      if (!fs.existsSync(file)) return
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as JobsFile
+      const list = Array.isArray(parsed?.jobs) ? parsed.jobs : []
+      let interrupted = 0
+      for (const entry of list) {
+        const info = entry?.info
+        if (!info || typeof info.id !== 'string' || !info.id) continue
+        const job: JobInfo = { ...info, outputs: Array.isArray(info.outputs) ? info.outputs : [] }
+        if (job.status === 'queued' || job.status === 'running') {
+          // 不自动重提：ComfyUI 那边可能还在跑同一 prompt，自动重跑会撞车
+          job.status = 'failed'
+          job.error = RESTART_INTERRUPTED_ERROR
+          job.finishedAt = now()
+          interrupted += 1
+        }
+        this.jobs.set(job.id, job)
+        if (entry.params) this.jobParams.set(job.id, entry.params)
+        if (entry.projectId) this.jobProject.set(job.id, entry.projectId)
+      }
+      jobLog(`队列恢复：读入 ${this.jobs.size} 条，其中 ${interrupted} 条未完成任务已标记为中断`)
+      this.persist()
+    } catch (err) {
+      console.error('[jobs] 读取 jobs.json 失败（忽略，按空队列启动）:', err)
+    }
+  }
+
+  /** 内存里也只保留最近 HISTORY_LIMIT 条历史，避免长时间运行后无限增长 */
+  private pruneHistory(): void {
+    const finished = [...this.jobs.values()].filter((j) => j.status !== 'queued' && j.status !== 'running')
+    if (finished.length <= HISTORY_LIMIT) return
+    finished.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+    for (const j of finished.slice(HISTORY_LIMIT)) {
+      this.jobs.delete(j.id)
+      this.jobParams.delete(j.id)
+      this.jobProject.delete(j.id)
+    }
+  }
+
+  /** 落盘（异步、串行、失败不阻断生成）。只在入队/状态变化/结束时调用，进度事件不写盘。 */
+  private persist(): void {
+    const file = this.jobsFile
+    if (!file) return
+    this.pruneHistory()
+    const snapshot: JobsFile = {
+      version: 1,
+      jobs: [...this.jobs.values()]
+        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+        .map((info) => ({ info, params: this.jobParams.get(info.id), projectId: this.jobProject.get(info.id) }))
+    }
+    this.persistChain = this.persistChain
+      .then(async () => {
+        try {
+          await fsp.mkdir(path.dirname(file), { recursive: true })
+          const tmp = `${file}.tmp`
+          await fsp.writeFile(tmp, JSON.stringify(snapshot), 'utf8')
+          await fsp.rename(tmp, file)
+        } catch (err) {
+          console.error('[jobs] 写 jobs.json 失败（不影响生成主流程）:', err)
+        }
+      })
+      .catch(() => undefined)
+  }
+
+  /** 清除已完成 / 已取消的历史记录（失败项保留，方便排查与重试） */
+  clearFinished(): JobInfo[] {
+    for (const [id, job] of [...this.jobs]) {
+      if (job.status === 'done' || job.status === 'cancelled') {
+        this.jobs.delete(id)
+        this.jobParams.delete(id)
+        this.jobProject.delete(id)
+      }
+    }
+    this.persist()
+    return this.list()
+  }
+
+  /** 该工程还有多少排队中 / 生成中的任务（删除工程前用来提示用户） */
+  activeCountForProject(projectId: string): number {
+    let n = 0
+    for (const job of this.jobs.values()) {
+      if (job.status !== 'queued' && job.status !== 'running') continue
+      if (this.jobProject.get(job.id) === projectId) n += 1
+    }
+    return n
+  }
+
+  /**
+   * 工程被删除时调用：取消该工程的排队 / 在跑任务，丢掉它的历史记录，
+   * 并阻止在跑任务把产物归档回已删除的工程目录（否则 mediaDirFor 会把目录重新建出来）。
+   * 在跑任务要等 runJob 收尾后才从列表里消失（避免渲染层出现「幽灵任务」）。
+   */
+  dropProject(projectId: string): { cancelled: number; removed: number } {
+    this.droppedProjects.add(projectId)
+    let cancelled = 0
+    let removed = 0
+    for (const [id, job] of [...this.jobs]) {
+      if (this.jobProject.get(id) !== projectId) continue
+      if (job.status === 'running') {
+        // 通知 ComfyUI 中断 + 记下取消意图；记录留给 runJob 收尾时清理
+        this.cancel(id)
+        cancelled += 1
+        continue
+      }
+      if (job.status === 'queued') {
+        this.cancel(id)
+        cancelled += 1
+      }
+      this.jobs.delete(id)
+      this.jobParams.delete(id)
+      this.jobProject.delete(id)
+      removed += 1
+    }
+    this.persist()
+    jobLog(`工程 ${projectId} 已删除：取消 ${cancelled} 个任务，清理 ${removed} 条记录`)
+    return { cancelled, removed }
   }
 
   list(): JobInfo[] {
@@ -113,8 +271,12 @@ export class JobManager {
     }
     this.jobs.set(info.id, info)
     this.jobParams.set(info.id, params)
+    this.jobProject.set(info.id, project.id)
+    // 工程 id 重新可用（极少见）：解除「已删除」标记，否则这次任务会被误判成孤儿
+    this.droppedProjects.delete(project.id)
     this.queue.push({ info, params, template, settings: project.settings.comfy, projectId: project.id, attempt: 0 })
     this.emit('job:updated', { job: info })
+    this.persist()
     void this.pump()
     return info
   }
@@ -127,6 +289,7 @@ export class JobManager {
     if (job) {
       job.status = 'cancelled'
       this.emit('job:updated', { job })
+      this.persist()
     }
     return this.enqueue(params)
   }
@@ -138,6 +301,7 @@ export class JobManager {
       this.queue = this.queue.filter((q) => q.info.id !== jobId)
       job.status = 'cancelled'
       this.emit('job:updated', { job })
+      this.persist()
     } else if (job.status === 'running') {
       // 记下取消意图：runJob 轮询到后会立刻退出，不再把产物写回项目
       this.cancelled.add(jobId)
@@ -145,6 +309,7 @@ export class JobManager {
       void this.client?.cancelPrompt(job.promptId ?? undefined)
       job.status = 'cancelled'
       this.emit('job:updated', { job })
+      this.persist()
     }
   }
 
@@ -167,6 +332,7 @@ export class JobManager {
     info.status = 'running'
     info.startedAt = now()
     this.emit('job:updated', { job: info })
+    this.persist()
 
     try {
       this.client = makeClient(settings)
@@ -334,6 +500,7 @@ export class JobManager {
       const promptId = await this.client.submit(workflow)
       info.promptId = promptId
       this.emit('job:updated', { job: info })
+      this.persist()
 
       if (this.cancelled.has(info.id)) {
         info.status = 'cancelled'
@@ -342,6 +509,14 @@ export class JobManager {
         return
       }
       const outputs = await this.waitForOutput(promptId, template.kind, info, settings, params.stages, projectId)
+      // 工程已被删除（或任务刚被取消）：产物不归档 —— 否则 mediaDirFor 会把已删工程的目录重新建出来
+      if (this.cancelled.has(info.id) || this.droppedProjects.has(projectId)) {
+        info.status = 'cancelled'
+        info.error = undefined
+        info.finishedAt = now()
+        this.emit('job:updated', { job: info })
+        return
+      }
       jobLog(`job完成 promptId=${promptId} kind=${template.kind} 产物数=${outputs.length} 文件=${outputs.map((o) => path.basename(o.file)).join(',')}`)
       info.outputs = outputs.map((o) => ({ file: o.file, kind: o.kind }))
       // 成片登记：把这次渲染的片子认领到段落档案里，时间轴/监视器才有东西可播。
@@ -365,8 +540,8 @@ export class JobManager {
         ...(currentIsTarget ? { project: this.store.getCurrent() } : {})
       })
     } catch (err) {
-      // 取消导致的退出：保持 cancelled 状态，不要被改写成 failed
-      if (this.cancelled.has(info.id)) {
+      // 取消（或所属工程已被删除）导致的退出：保持 cancelled 状态，不要被改写成 failed
+      if (this.cancelled.has(info.id) || this.droppedProjects.has(projectId)) {
         info.status = 'cancelled'
         info.error = undefined
         info.finishedAt = now()
@@ -393,6 +568,14 @@ export class JobManager {
       this.cancelled.delete(info.id)
       this.client?.close()
       this.client = null
+      // 所属工程已删除：收尾后把记录从列表里清掉（dropProject 特意留着它，避免渲染层出现幽灵任务）
+      if (this.droppedProjects.has(projectId)) {
+        this.jobs.delete(info.id)
+        this.jobParams.delete(info.id)
+        this.jobProject.delete(info.id)
+      }
+      // 任务收尾（done / failed / cancelled / 回到队列重试）统一落盘一次
+      this.persist()
     }
   }
 
@@ -513,6 +696,14 @@ export class JobManager {
 
       const deliverFiles = async (): Promise<void> => {
         if (settled) return
+        // 任务已取消 / 所属工程已删除：立刻收尾，绝不再往（可能已被删掉的）工程目录里下载产物
+        if (this.cancelled.has(info.id) || (projectId && this.droppedProjects.has(projectId))) {
+          finish()
+          const e = new Error('任务已取消') as RetryableError
+          e.noRetry = true
+          reject(e)
+          return
+        }
         // 每次交付前都重新读一次 history：
         //   - WS 可能只送来第一个输出节点（一采）
         //   - history 里有全部节点（一采/二采/三采），且随时间陆续补齐

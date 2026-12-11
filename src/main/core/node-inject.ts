@@ -12,6 +12,8 @@
  * 字段名逐字对齐 工作流节点包 的 INPUT_TYPES（见 shared/node-params.ts 注释）。
  */
 import type { NodeParams } from '@shared/types'
+// 值导入走相对路径：`npm test` 用裸 node 跑 .ts，没有 '@shared/*' 路径别名。
+import { UPSCALE_VRAM_PRESETS } from '../../shared/types.ts'
 import {
   defaultNodeParams,
   defaultSla,
@@ -182,6 +184,18 @@ export function applyNodeParams(clone: unknown, params: NodeParams | undefined):
       }
       if (params.preDecodeStrength !== undefined && params.preDecodeStrength !== defaultNodeParams.preDecodeStrength) {
         i['预显影强度'] = params.preDecodeStrength
+        touched = true
+      }
+      // 显存预设（空间分块瓦片尺寸）。
+      // 【顺序】jobs.runJob 先跑 adaptTemplateForGpu（按本机显存自动写死档位），
+      // 再进 buildWorkflow → applyNodeParams，所以这里的显式值一定覆盖自动适配值。
+      // 【语义】undefined = 用户没管 → 一个字都不写，保留自动适配；
+      // 显式给了白名单内的值（哪怕正好等于节点默认的 '24 GB'）→ 一定写。
+      // 不能用 setChanged「与默认不同才写」：那样在 8GB 卡上用户手动选 '24 GB'
+      // 也压不过自动适配写下的 '8 GB'，等于这个下拉永远只有一半档位能用。
+      const vramPreset = typeof params.upscaleVramPreset === 'string' ? params.upscaleVramPreset.trim() : ''
+      if ((UPSCALE_VRAM_PRESETS as readonly string[]).includes(vramPreset)) {
+        i['显存预设'] = vramPreset
         touched = true
       }
       if (touched) hits++

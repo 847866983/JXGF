@@ -28,5 +28,7 @@ _backup-workflows/
 
 # 本机专用启动脚本（硬编码本机 node 路径）
 启动镜序工坊.bat
+# 本机网络修复脚本（改动系统 hosts，不进仓库）
+fix-hosts.ps1
 # 运行日志与调试产物
 logs/

@@ -45,7 +45,7 @@ export async function listSkillRefs(skillsRoot: string): Promise<SkillRef[]> {
 }
 
 export async function readSkillRef(skillsRoot: string, name: string): Promise<string> {
-  const safe = String(name ?? '').replace(/[^a-zA-Z0-9_\-]/g, '')
+  const safe = String(name ?? '').replace(/[^a-zA-Z0-9_-]/g, '')
   if (!safe) return ''
   try {
     return await fsp.readFile(path.join(skillRootOf(skillsRoot), 'references', `${safe}.md`), 'utf8')

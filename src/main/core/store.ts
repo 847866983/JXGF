@@ -102,6 +102,54 @@ export class ProjectStore {
     return path.join(this.projectsDir, id)
   }
 
+  /**
+   * 校验工程 id 并返回它的根目录（绝对路径）。
+   *
+   * 安全约束（删除 / 复制 / 改名都走这里）：id 只允许是 projectsDir 下的**直接子目录名**。
+   * 拒绝：空串、`.`/`..`、含 `/` `\` `\0` 的值、绝对路径、盘符前缀、超长，
+   * 并用 resolve 后再比对父目录的方式兜底——任何形式的路径穿越都拿不到 projectsDir 之外的目录。
+   */
+  private safeRoot(id: string): string {
+    const name = typeof id === 'string' ? id.trim() : ''
+    if (!name || name.length > 128) throw new Error('工程 id 无效')
+    if (name === '.' || name === '..') throw new Error('工程 id 无效')
+    if (/[\\/]/.test(name) || name.includes('\0')) throw new Error('工程 id 无效')
+    if (path.isAbsolute(name) || /^[a-zA-Z]:/.test(name)) throw new Error('工程 id 无效')
+    if (path.basename(name) !== name) throw new Error('工程 id 无效')
+    const base = path.resolve(this.projectsDir)
+    const root = path.resolve(base, name)
+    // resolve 之后父目录必须仍是 projectsDir 本身，否则说明 id 试图跳出目录
+    if (path.dirname(root) !== base) throw new Error('工程 id 无效')
+    return root
+  }
+
+  /** 在磁盘上原子地写一份 project.json（tmp + rename 重试 + 兜底覆盖写），并串行到 flushChain */
+  private async writeProjectFile(id: string, project: Project): Promise<void> {
+    const file = path.join(this.projectRoot(id), PROJECT_FILE)
+    const body = JSON.stringify(project, null, 2)
+    this.flushChain = this.flushChain.then(async () => {
+      await fsp.mkdir(path.join(this.projectRoot(id), 'media'), { recursive: true })
+      const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
+      await fsp.writeFile(tmp, body, 'utf8')
+      if (fs.existsSync(file)) await fsp.copyFile(file, `${file}.bak`).catch(() => undefined)
+      let renamed = false
+      for (let i = 0; i < 6; i++) {
+        try {
+          await fsp.rename(tmp, file)
+          renamed = true
+          break
+        } catch {
+          await new Promise((r) => setTimeout(r, 120))
+        }
+      }
+      if (!renamed) {
+        await fsp.writeFile(file, body, 'utf8')
+        await fsp.rm(tmp, { force: true })
+      }
+    })
+    await this.flushChain
+  }
+
   async list(): Promise<ProjectSummary[]> {
     await this.init()
     const out: ProjectSummary[] = []
@@ -263,16 +311,156 @@ export class ProjectStore {
     }
     fn(project)
     project.updatedAt = now()
-    this.flushChain = this.flushChain.then(async () => {
-      const root = this.projectRoot(id)
-      await fsp.mkdir(path.join(root, 'media'), { recursive: true })
-      const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
-      await fsp.writeFile(tmp, JSON.stringify(project, null, 2), 'utf8')
-      if (fs.existsSync(file)) await fsp.copyFile(file, `${file}.bak`).catch(() => undefined)
-      await fsp.rename(tmp, file)
-    })
-    await this.flushChain
+    await this.writeProjectFile(id, project)
     return true
+  }
+
+  /**
+   * 删除前的二次校验：目录必须真实存在、是普通目录（不是符号链接），
+   * 且 realpath 之后仍然位于 projectsDir 之下——防止有人把工程目录换成指向别处的软链。
+   */
+  private async assertRealProjectDir(id: string): Promise<string> {
+    const root = this.safeRoot(id)
+    let st: Awaited<ReturnType<typeof fsp.lstat>>
+    try {
+      st = await fsp.lstat(root)
+    } catch {
+      throw new Error('工程不存在')
+    }
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('工程目录无效，拒绝操作')
+    const baseReal = await fsp.realpath(path.resolve(this.projectsDir))
+    const real = await fsp.realpath(root)
+    const norm = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p)
+    if (norm(path.dirname(real)) !== norm(baseReal)) throw new Error('工程目录无效，拒绝操作')
+    return root
+  }
+
+  /**
+   * 重命名工程：只改 project.json 的 name + updatedAt。
+   * - 目标是当前打开的工程：改内存 current（前端随后拿到的是最新快照）并走现有原子落盘。
+   * - 否则：读盘 → 改 → 原子写回，完全不影响 current。
+   */
+  async rename(id: string, name: string): Promise<Project> {
+    const next = typeof name === 'string' ? name.trim() : ''
+    if (!next) throw new Error('工程名称不能为空')
+    if (next.length > 120) throw new Error('工程名称过长（最多 120 个字符）')
+    const root = this.safeRoot(id)
+    if (this.current?.id === id) {
+      this.current.name = next
+      this.current.updatedAt = now()
+      this.rev += 1
+      this.current.rev = this.rev
+      await this.flush()
+      return this.current
+    }
+    let project: Project
+    try {
+      // 只做最小改动：不跑 migrate，避免顺手改写用户没碰过的字段
+      project = parseJsonLoose(await fsp.readFile(path.join(root, PROJECT_FILE), 'utf8')) as Project
+    } catch {
+      throw new Error('工程不存在或已损坏')
+    }
+    project.name = next
+    project.updatedAt = now()
+    await this.writeProjectFile(id, project)
+    return project
+  }
+
+  /**
+   * 删除整个工程目录（projects/<id>/，含 media/ 与 memory/）。不可撤销。
+   *
+   * 安全要点：
+   * 1. id 经 safeRoot 白名单校验 + assertRealProjectDir 的 realpath 校验，只能命中 projectsDir 的直接子目录；
+   * 2. 删的是 current 时先把 current 置空并取消防抖定时器——**删除前绝不 flush**，
+   *    否则会把内存里的旧状态又写回刚删掉的目录（表现为"删了又活过来"）；
+   * 3. 等已排队的写盘任务跑完（它们执行时才读 current，此时已是 null，不会重建目录）再 rm。
+   */
+  async remove(id: string): Promise<boolean> {
+    const root = await this.assertRealProjectDir(id)
+    if (this.current?.id === id) {
+      this.current = null
+      this.rev += 1
+    }
+    if (this.timer) {
+      clearTimeout(this.timer)
+      this.timer = null
+    }
+    // 只等不写：flushChain 里排队的是别的工程的落盘，不能让它们与 rm 抢同一目录
+    await this.flushChain.catch(() => undefined)
+    await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 })
+    return true
+  }
+
+  /**
+   * 删除后的补刀清理：目录可能被「删除瞬间仍在下载产物」的在跑任务重建出来，
+   * 这里静默再删一次。目录已不存在不算错（返回 false）。安全校验与 remove 完全一致。
+   */
+  async purgeIfExists(id: string): Promise<boolean> {
+    let root: string
+    try {
+      root = await this.assertRealProjectDir(id)
+    } catch {
+      return false
+    }
+    await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }).catch(() => undefined)
+    return true
+  }
+
+  /**
+   * 复制整个工程目录为一份新工程（新 id、刷新时间、名字加「副本」后缀）。
+   * project.json 里的媒体是**绝对路径**，所以拷完目录后要把旧根路径整体替换成新根路径，
+   * 否则副本会指回原工程的图片（改原工程就跟着变）。
+   */
+  async duplicate(id: string, newName?: string): Promise<Project> {
+    const src = await this.assertRealProjectDir(id)
+    // 源就是当前工程时先把内存里的最新状态落盘，复制到的是用户看到的版本
+    if (this.current?.id === id) await this.flush()
+    const newId = uid('prj_')
+    const dest = this.safeRoot(newId)
+    if (fs.existsSync(dest)) throw new Error('目标工程已存在')
+    await fsp.cp(src, dest, { recursive: true, errorOnExist: true, force: false })
+
+    const file = path.join(dest, PROJECT_FILE)
+    let copy: Project
+    try {
+      copy = parseJsonLoose(await fsp.readFile(file, 'utf8')) as Project
+    } catch {
+      await fsp.rm(dest, { recursive: true, force: true }).catch(() => undefined)
+      throw new Error('工程不存在或已损坏')
+    }
+    // 绝对路径改写：遍历整份数据，把所有以旧工程根目录开头的字符串换成新根目录。
+    // 走对象遍历而不是 JSON 文本替换，避免 Windows 反斜杠转义 / 大小写差异导致漏改。
+    const from = src.endsWith(path.sep) ? src.slice(0, -1) : src
+    const to = dest.endsWith(path.sep) ? dest.slice(0, -1) : dest
+    const norm = (s: string): string => (process.platform === 'win32' ? s.toLowerCase() : s)
+    const rep = (s: string): string =>
+      norm(s).startsWith(norm(from)) ? to + s.slice(from.length) : s
+    const walk = (v: unknown): void => {
+      if (Array.isArray(v)) {
+        for (let i = 0; i < v.length; i += 1) {
+          if (typeof v[i] === 'string') v[i] = rep(v[i] as string)
+          else walk(v[i])
+        }
+        return
+      }
+      if (v && typeof v === 'object') {
+        for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+          if (typeof x === 'string') (v as Record<string, unknown>)[k] = rep(x)
+          else walk(x)
+        }
+      }
+    }
+    walk(copy)
+    const ts = now()
+    copy.id = newId
+    copy.name = (newName?.trim() || `${(copy.name || '未命名项目').trim()} 副本`).slice(0, 120)
+    copy.createdAt = ts
+    copy.updatedAt = ts
+    delete copy.rev
+    // 副本不带原工程的备份/临时文件
+    await fsp.rm(`${file}.bak`, { force: true }).catch(() => undefined)
+    await this.writeProjectFile(newId, copy)
+    return copy
   }
 
   /** 当前项目根目录（project.json 所在目录） */

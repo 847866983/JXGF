@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, Send, Settings2, Sparkles, User, Wrench } from 'lucide-react'
+import { Bot, Send, Settings2, Sparkles, Square, User, Wrench } from 'lucide-react'
 import type { AiConfig } from '@shared/ai'
 import type { AiChatMessage } from '@shared/types'
 import { useApp } from '../store/app'
@@ -23,6 +23,10 @@ export default function AiAssistant(): React.JSX.Element {
   const [config, setConfig] = useState<AiConfig | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
+  /** 当前这次请求的序号：用于区分「旧请求的收尾」和「用户新发的请求」 */
+  const runIdRef = useRef(0)
+  /** 被用户点了「停止」的那次请求序号：它的结果一律丢弃，不写进对话历史 */
+  const cancelledRunRef = useRef(-1)
 
   useEffect(() => {
     void window.api.aiGetConfig().then(setConfig)
@@ -46,6 +50,8 @@ export default function AiAssistant(): React.JSX.Element {
   // 订阅 AI 进度事件
   useEffect(() => {
     const off = window.api.onEvent((e) => {
+      // 取消后主进程可能还有在途事件，一律丢弃，避免「停止」后界面又冒出状态
+      if (cancelledRunRef.current === runIdRef.current) return
       if (e.type === 'ai:status') setStatusText(e.text)
       else if (e.type === 'ai:tool') {
         setLiveTools((prev) => [...prev, e.summary || e.name])
@@ -74,8 +80,20 @@ export default function AiAssistant(): React.JSX.Element {
     setSending(true)
     setStatusText('思考中…')
     setLiveTools([])
+    runIdRef.current += 1
+    const runId = runIdRef.current
+    const wasCancelled = (): boolean => cancelledRunRef.current === runId
     try {
-      const res = await window.api.aiChat({ messages: next })
+      const res = (await window.api.aiChat({ messages: next })) as {
+        content: string
+        changed: boolean
+        cancelled?: boolean
+      }
+      // 取消：整条回复丢弃 —— 不 append、不 saveChat，历史里只留用户那条完整提问
+      if (wasCancelled() || res.cancelled) {
+        if (res.changed) await openProject(project.id)
+        return
+      }
       const done: AiChatMessage[] = [...next, { role: 'assistant', content: res.content || '（无回复）' }]
       setMessages(done)
       await saveChat(done)
@@ -83,14 +101,29 @@ export default function AiAssistant(): React.JSX.Element {
         await openProject(project.id)
       }
     } catch (err) {
+      // 取消导致的 reject 同样不写历史（主进程正常路径返回 cancelled，这里只是兜底）
+      if (wasCancelled() || /AI 对话已取消/.test(String((err as Error).message ?? err))) return
       const failed: AiChatMessage[] = [...next, { role: 'assistant', content: `⚠️ ${String((err as Error).message ?? err)}` }]
       setMessages(failed)
       await saveChat(failed)
     } finally {
-      setSending(false)
-      setStatusText('')
-      setLiveTools([])
+      // 只有仍是最新一次请求时才复位界面，避免旧请求的收尾把新请求的状态清掉
+      if (runIdRef.current === runId) {
+        setSending(false)
+        setStatusText('')
+        setLiveTools([])
+      }
     }
+  }
+
+  /** 停止：通知主进程 abort 正在进行的对话，界面立刻回到可输入状态 */
+  const stop = (): void => {
+    cancelledRunRef.current = runIdRef.current
+    // 立刻放行界面：abort 之后主进程会返回 cancelled，结果不会被写进历史
+    setSending(false)
+    setStatusText('')
+    setLiveTools([])
+    void window.api.aiCancel().catch(() => undefined)
   }
 
   /** 清空当前项目的对话历史 */
@@ -223,10 +256,17 @@ export default function AiAssistant(): React.JSX.Element {
                   }
                 }}
               />
-              <button className="btn-primary h-[44px]" disabled={sending || keyMissing || !input.trim()} onClick={() => void send()}>
-                <Send size={15} />
-                发送
-              </button>
+              {sending ? (
+                <button className="btn-ghost h-[44px] text-rose-300" onClick={stop} title="停止当前对话（不会保留半截回复）">
+                  <Square size={15} />
+                  停止
+                </button>
+              ) : (
+                <button className="btn-primary h-[44px]" disabled={keyMissing || !input.trim()} onClick={() => void send()}>
+                  <Send size={15} />
+                  发送
+                </button>
+              )}
             </div>
           </div>
         </div>

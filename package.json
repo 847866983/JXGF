@@ -15,7 +15,11 @@
     "test:integration": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/integration-test.mts",
     "build:mcp": "node scripts/build-mcp.mjs",
     "package": "electron-vite build && node scripts/build-mcp.mjs && electron-builder --win",
-    "package:dir": "electron-vite build && node scripts/build-mcp.mjs && electron-builder --win --dir"
+    "package:dir": "electron-vite build && node scripts/build-mcp.mjs && electron-builder --win --dir",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write \"src/**/*.{ts,tsx}\" \"scripts/**/*.{ts,mts,mjs}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx}\" \"scripts/**/*.{ts,mts,mjs}\""
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -41,6 +45,11 @@
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.2",
     "vite": "^6.0.7",
-    "zustand": "^5.0.3"
+    "zustand": "^5.0.3",
+    "@eslint/js": "^10.0.1",
+    "typescript-eslint": "^8.75.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "prettier": "^3.10.2",
+    "eslint": "^10.16.0"
   }
 }

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Ban, Film, Image, RotateCw } from 'lucide-react'
+import { Ban, Film, Image, RotateCw, Trash2 } from 'lucide-react'
 import { useApp } from '../store/app'
 import { EmptyState, PageHeader } from '../components/ui'
 import { explainError } from '../lib/errorHelp'
@@ -37,15 +37,45 @@ export default function Queue(): React.JSX.Element {
     }
   }
 
+  const clearFinished = async (): Promise<void> => {
+    try {
+      await window.api.jobClearFinished()
+      await refreshJobs()
+    } catch (err) {
+      console.error('清除已完成失败', err)
+    }
+  }
+
+  const hasFinished = jobs.some((j) => j.status === 'done' || j.status === 'cancelled')
+
   return (
     <div>
-      <PageHeader title="生成队列" desc="本地任务提交、进度与产物归档" />
+      <PageHeader
+        title="生成队列"
+        desc="本地任务提交、进度与产物归档（任务跨工程保存，重启后历史仍在）"
+        actions={
+          <button className="btn-ghost" onClick={() => void clearFinished()} disabled={!hasFinished} title="清掉已完成 / 已取消的记录（失败项保留）">
+            <Trash2 size={14} />
+            清除已完成
+          </button>
+        }
+      />
       <div className="space-y-3 px-8 pb-8">
         {jobs.length === 0 ? (
           <EmptyState title="队列为空" desc="在导演台或剧本分镜里提交生成任务后会出现在这里" />
         ) : (
           jobs.map((job) => {
-            const help = job.status === 'failed' ? explainError(job.error) : null
+            // 重启后被标记为中断的任务：给出专门说明，别落到「生成失败」的通用文案上
+            const interrupted = job.status === 'failed' && /软件重启/.test(job.error ?? '')
+            const help = interrupted
+              ? {
+                  reason: '软件重启，任务已中断',
+                  suggestion:
+                    '上次关闭软件时这个任务还没跑完。ComfyUI 里可能仍在执行同一任务 —— 先确认或中断它，再点「重试」，避免重复生成。'
+                }
+              : job.status === 'failed'
+                ? explainError(job.error)
+                : null
             return (
               <div key={job.id} className="panel p-4">
                 <div className="flex items-center gap-4">

@@ -15,7 +15,7 @@ import { RefBindingPanel, type RefPick, type RefAssetOption } from './RefBinding
  *
  * 三段式，视觉与操作顺序即参考图：
  *   ┌ 工具条：成片监视器 · 工程 · 段数 ｜ 切剧集 / 节点参数 / 全部渲染
- *   ├ 左：成片监视器（预览 + 生成本段）　右：段参数面板（规格 / 提示词 / 参考图 tab）
+ *   ├ 左：成片监视器（预览 + 生成本段） 右：段参数面板（规格 / 提示词 / 参考图 tab）
  *   └ 时间轴：全片总览 · 段块轨道（按帧长）· 刻度尺 · 批量入口
  *
  * 参数行沿用参考图的紧凑排布（label 左、控件右、行间细分隔），字段与
@@ -549,6 +549,11 @@ function SpecPanel({
             >{label}</button>
           ))}
         </Row>
+        {seg.genMode === 't2v' && (
+          <div className="mt-1 text-[11px] text-slate-600">
+            「纯文生」实际走「多参考」模式并清空全部参考（后端没有独立的纯文生模式），画面只由提示词与随机种子决定。
+          </div>
+        )}
         <Row label="续接" hint={seg.contMode === 'none' ? '独立成段' : '接上一段尾帧'}>
           <select
             className={`${fieldCls} w-[118px]`}

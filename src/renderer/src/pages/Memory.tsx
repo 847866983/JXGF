@@ -4,6 +4,7 @@ import type { MemoryEntry } from '@shared/memory'
 import { useApp } from '../store/app'
 import { EmptyState, PageHeader } from '../components/ui'
 import { NoProject } from '../components/NoProject'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 
 export default function Memory(): React.JSX.Element {
   const project = useApp((s) => s.project)
@@ -15,6 +16,8 @@ export default function Memory(): React.JSX.Element {
   const [saved, setSaved] = useState(false)
   const [appendText, setAppendText] = useState('')
   const [loading, setLoading] = useState(false)
+  /** 待确认的切换目标（有未保存修改时点其它条目，先弹确认；取消则不切换） */
+  const [pendingSwitchKey, setPendingSwitchKey] = useState<string | null>(null)
 
   const selected = entries.find((e) => e.key === selectedKey) ?? null
 
@@ -97,7 +100,11 @@ export default function Memory(): React.JSX.Element {
             <button
               key={e.key}
               onClick={() => {
-                if (dirty && !window.confirm('当前内容未保存，切换会丢失，确定切换？')) return
+                // 有未保存修改时先弹确认；取消 = 不切换（selectedKey 保持不变）
+                if (dirty) {
+                  setPendingSwitchKey(e.key)
+                  return
+                }
                 setSelectedKey(e.key)
               }}
               className={`flex w-full items-start gap-2 rounded-lg px-3 py-2.5 text-left transition-colors ${
@@ -181,6 +188,22 @@ export default function Memory(): React.JSX.Element {
           )}
         </div>
       </div>
+      {/* 未保存修改时切换条目的确认；取消 = 留在当前条目 */}
+      {pendingSwitchKey !== null && (
+        <ConfirmDialog
+          title="当前内容未保存"
+          message="当前内容未保存，切换会丢失，确定切换？"
+          confirmText="放弃修改并切换"
+          cancelText="取消"
+          danger
+          onConfirm={() => {
+            const key = pendingSwitchKey
+            setPendingSwitchKey(null)
+            setSelectedKey(key)
+          }}
+          onCancel={() => setPendingSwitchKey(null)}
+        />
+      )}
     </div>
   )
 }

@@ -168,6 +168,9 @@ export const defaultNodeParams: NodeParams = {
   vram: { ...defaultVram },
   loraSlots: [],
   upscaleTimeChunk: '自动（按显存）',
+  // undefined = 不写该字段，保留 template-adapt 按本机显存算出的自动档位。
+  // 【勿删】withNodeParamsDefaults 若不带上这个键，会把用户在界面上选的显存预设静默丢掉。
+  upscaleVramPreset: undefined,
   preDecodeSteps: 0,
   preDecodeStrength: 0.05
 }
@@ -185,6 +188,7 @@ export function freshNodeParams(): NodeParams {
     vram: { ...defaultVram },
     loraSlots: [],
     upscaleTimeChunk: '自动（按显存）',
+    upscaleVramPreset: undefined,
     preDecodeSteps: 0,
     preDecodeStrength: 0.05
   }
@@ -207,6 +211,9 @@ export function withNodeParamsDefaults(p: NodeParams | undefined): NodeParams {
     vram: { ...defaultVram, ...p.vram },
     loraSlots: Array.isArray(p.loraSlots) ? p.loraSlots : [],
     upscaleTimeChunk: p.upscaleTimeChunk ?? '自动（按显存）',
+    // 【勿删】必须原样透传：undefined = 保留自动档位；有值 = 用户显式选择。
+    // 之前漏了这个键，导致用户在界面选好的显存预设在保存后被静默丢弃。
+    upscaleVramPreset: p.upscaleVramPreset,
     preDecodeSteps: p.preDecodeSteps ?? 0,
     preDecodeStrength: p.preDecodeStrength ?? 0.05
   }

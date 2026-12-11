@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ImagePlus, Info, Loader2, Pencil, Save, ScanFace, Trash2, Wand2 } from 'lucide-react'
 import type { Asset, JobInfo } from '@shared/types'
 import { useApp } from '../store/app'
 import { Modal } from './Modal'
+import { ConfirmDialog } from './ConfirmDialog'
 import { MediaImage } from './MediaImage'
 import { persistProject } from './mutate'
 import {
@@ -99,6 +100,10 @@ export function CharacterAssetWizard({ asset, onClose }: { asset: Asset; onClose
   const [status, setStatus] = useState<string | null>(null)
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  /** 删除整个角色卡的确认弹窗开关（替代原生 window.confirm） */
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  /** 删除进行中：防止连点触发两次删除 */
+  const deleteBusy = useRef(false)
 
   // 资产提示词在别处（编辑弹窗）改动后，同步回输入框（用户正在编辑时不覆盖）
   useEffect(() => {
@@ -218,10 +223,17 @@ export function CharacterAssetWizard({ asset, onClose }: { asset: Asset; onClose
     }
   }
 
-  /** 删除整个角色资产卡（含其下所有图片）并关闭工作台 */
-  const deleteWholeAsset = async (): Promise<void> => {
-    const count = (live.images ?? []).length
-    if (!window.confirm(`确定删除整个角色「${live.name}」吗？\n其下 ${count} 张图片会一并从项目和磁盘移除，此操作无法撤销。`)) return
+  /** 点「删除整个角色」：只打开确认弹窗，真正删除在 onConfirm 里做 */
+  const deleteWholeAsset = (): void => {
+    if (deleteBusy.current) return
+    setConfirmDeleteOpen(true)
+  }
+
+  /** 确认后删除整个角色资产卡（含其下所有图片）并关闭工作台 */
+  const confirmDeleteWholeAsset = async (): Promise<void> => {
+    if (deleteBusy.current) return
+    deleteBusy.current = true
+    setConfirmDeleteOpen(false)
     try {
       const files = live.images ?? []
       await persistProject((draft) => {
@@ -231,6 +243,8 @@ export function CharacterAssetWizard({ asset, onClose }: { asset: Asset; onClose
       onClose()
     } catch (err) {
       setError(`删除角色失败：${String((err as Error)?.message ?? err)}`)
+    } finally {
+      deleteBusy.current = false
     }
   }
 
@@ -260,7 +274,7 @@ export function CharacterAssetWizard({ asset, onClose }: { asset: Asset; onClose
     }
   }
 
-  const useAsCover = async (img: string): Promise<void> => {
+  const applyAsCover = async (img: string): Promise<void> => {
     await persistProject((draft) => {
       const a = draft.assets.find((x) => x.id === asset.id)
       if (a) {
@@ -293,6 +307,7 @@ export function CharacterAssetWizard({ asset, onClose }: { asset: Asset; onClose
   )
 
   return (
+    <>
     <Modal
       title={`角色资产 · ${live.name}`}
       size="wide"
@@ -301,7 +316,7 @@ export function CharacterAssetWizard({ asset, onClose }: { asset: Asset; onClose
         <div className="flex items-center justify-between">
           <button
             className="btn-ghost text-rose-300 hover:bg-rose-500/10"
-            onClick={() => void deleteWholeAsset()}
+            onClick={deleteWholeAsset}
             title="删除整个角色资产卡（含所有图片）"
           >
             <Trash2 size={14} />
@@ -521,7 +536,7 @@ export function CharacterAssetWizard({ asset, onClose }: { asset: Asset; onClose
             <button
               className="btn-primary"
               disabled={busy || !selected}
-              onClick={() => selected && void useAsCover(selected)}
+              onClick={() => selected && void applyAsCover(selected)}
             >
               <Check size={15} />
               设为角色图
@@ -601,5 +616,19 @@ export function CharacterAssetWizard({ asset, onClose }: { asset: Asset; onClose
         </div>
       </div>
     </Modal>
+
+    {/* 删除整个角色卡的确认（叠在工作台弹窗之上，Esc / 点遮罩 = 取消） */}
+    {confirmDeleteOpen && (
+      <ConfirmDialog
+        title="删除整个角色"
+        message={`确定删除整个角色「${live.name}」吗？\n其下 ${(live.images ?? []).length} 张图片会一并从项目和磁盘移除，此操作无法撤销。`}
+        confirmText="删除角色"
+        cancelText="取消"
+        danger
+        onConfirm={() => void confirmDeleteWholeAsset()}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
+    )}
+    </>
   )
 }

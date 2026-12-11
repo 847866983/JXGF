@@ -1,8 +1,22 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Cpu, Download, FolderKanban, FolderPlus, Gauge, HardDrive, ListOrdered, RefreshCw, Upload } from 'lucide-react'
+import {
+  Copy,
+  Cpu,
+  Download,
+  FolderKanban,
+  FolderPlus,
+  Gauge,
+  HardDrive,
+  ListOrdered,
+  Pencil,
+  RefreshCw,
+  Trash2,
+  Upload
+} from 'lucide-react'
 import type { ProjectSummary } from '@shared/types'
 import { useApp } from '../store/app'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { EmptyState, PageHeader, StatCard } from '../components/ui'
 
 export default function Dashboard(): React.JSX.Element {
@@ -12,6 +26,9 @@ export default function Dashboard(): React.JSX.Element {
   const refreshComfy = useApp((s) => s.refreshComfy)
   const openProject = useApp((s) => s.openProject)
   const createProject = useApp((s) => s.createProject)
+  const renameProject = useApp((s) => s.renameProject)
+  const deleteProject = useApp((s) => s.deleteProject)
+  const duplicateProject = useApp((s) => s.duplicateProject)
   const navigate = useNavigate()
 
   const [projects, setProjects] = useState<ProjectSummary[]>([])
@@ -19,6 +36,12 @@ export default function Dashboard(): React.JSX.Element {
   /** 正在导出/导入的工程 id（'import' 表示导入） */
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** 正在行内改名的工程 id */
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  /** 等待确认删除的工程（null = 不显示确认框） */
+  const [pendingDelete, setPendingDelete] = useState<ProjectSummary | null>(null)
+  /** 行内改名按 Esc 取消时置 true，失焦时据此放弃提交 */
+  const renameCancelled = useRef(false)
 
   /** 导出整个工程（含全部媒体文件）为单个 .jxproj */
   const exportProject = async (id: string, name: string): Promise<void> => {
@@ -55,6 +78,60 @@ export default function Dashboard(): React.JSX.Element {
 
   const loadProjects = (): void => {
     void window.api.projectList().then(setProjects)
+  }
+
+  /** 提交行内改名（Enter / 失焦都走这里；Esc 直接取消） */
+  const commitRename = async (id: string, raw: string): Promise<void> => {
+    setRenamingId(null)
+    const next = raw.trim()
+    const cur = projects.find((p) => p.id === id)
+    if (!next || !cur || next === cur.name) return
+    setBusy(id)
+    setNotice(null)
+    try {
+      await renameProject(id, next)
+      loadProjects()
+      setNotice(`已重命名为「${next}」`)
+    } catch (e) {
+      setNotice(`重命名失败：${String((e as Error).message ?? e)}`)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** 复制整个工程（含全部媒体）为一份新工程，不切换当前打开的工程 */
+  const duplicateOne = async (p: ProjectSummary): Promise<void> => {
+    setBusy(p.id)
+    setNotice(null)
+    try {
+      const copy = await duplicateProject(p.id)
+      loadProjects()
+      setNotice(`已复制为「${copy.name}」`)
+    } catch (e) {
+      setNotice(`复制失败：${String((e as Error).message ?? e)}`)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** 确认框点「删除」后才真正删（主进程再做一次路径安全校验） */
+  const confirmDelete = async (): Promise<void> => {
+    const p = pendingDelete
+    setPendingDelete(null)
+    if (!p) return
+    setBusy(p.id)
+    setNotice(null)
+    try {
+      const r = await deleteProject(p.id)
+      loadProjects()
+      const jobsNote =
+        r.cancelled > 0 ? `\n同时取消了 ${r.cancelled} 个进行中的生成任务` : r.removed > 0 ? `\n已清理该工程的 ${r.removed} 条任务记录` : ''
+      setNotice(`已删除「${p.name}」${jobsNote}`)
+    } catch (e) {
+      setNotice(`删除失败：${String((e as Error).message ?? e)}`)
+    } finally {
+      setBusy(null)
+    }
   }
 
   useEffect(() => {
@@ -207,29 +284,52 @@ export default function Dashboard(): React.JSX.Element {
           <EmptyState title="还没有项目" desc="点击右上角「新建」创建你的第一个视频项目" />
         ) : (
           <div className="grid grid-cols-3 gap-4">
-            {projects.map((p) => (
-              <div key={p.id} className="panel group overflow-hidden transition-colors hover:border-accent/40">
-                <button
-                  className="block w-full text-left"
-                  onClick={() => void openProject(p.id).then(() => navigate('/assets'))}
-                >
+            {projects.map((p) => {
+              const renaming = renamingId === p.id
+              const head = (
+                <>
                   <div className="relative h-[76px] w-full overflow-hidden bg-gradient-to-br from-accent-600/25 via-indigo-600/15 to-ink-900">
                     <div className="absolute inset-0 flex items-center gap-3 px-4">
                       <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/10 text-lg font-semibold text-white/90">
                         {(p.name || '?').trim().charAt(0).toUpperCase()}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate font-semibold text-white">{p.name}</span>
-                          {p.id === localStorage.getItem('jxgf:lastProject') && (
-                            <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[11px] text-emerald-300">
-                              最近
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-0.5 text-[11px] text-white/50">
-                          更新于 {new Date(p.updatedAt).toLocaleString()}
-                        </div>
+                        {renaming ? (
+                          <input
+                            className="field w-full py-1"
+                            defaultValue={p.name}
+                            autoFocus
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') void commitRename(p.id, e.currentTarget.value)
+                              if (e.key === 'Escape') {
+                                // 标记后失焦不再提交，避免 Esc 被 onBlur 兜底又存回去
+                                renameCancelled.current = true
+                                setRenamingId(null)
+                              }
+                            }}
+                            onBlur={(e) => {
+                              if (renameCancelled.current) {
+                                renameCancelled.current = false
+                                return
+                              }
+                              void commitRename(p.id, e.currentTarget.value)
+                            }}
+                          />
+                        ) : (
+                          <>
+                            <div className="flex items-center gap-2">
+                              <span className="truncate font-semibold text-white">{p.name}</span>
+                              {p.id === localStorage.getItem('jxgf:lastProject') && (
+                                <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[11px] text-emerald-300">
+                                  最近
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-white/50">
+                              更新于 {new Date(p.updatedAt).toLocaleString()}
+                            </div>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -244,37 +344,96 @@ export default function Dashboard(): React.JSX.Element {
                       <b className="text-slate-200">{p.assetCount}</b> 资产
                     </span>
                   </div>
-                </button>
-                <div className="mt-3 flex gap-2 border-t border-white/5 px-4 py-3">
-                  <button
-                    className="btn-ghost flex-1 !px-2 !py-1.5 text-xs"
-                    onClick={() => void openProject(p.id).then(() => navigate('/assets'))}
-                  >
-                    <FolderKanban size={13} />
-                    资产管理
-                  </button>
-                  <button
-                    className="btn-ghost flex-1 !px-2 !py-1.5 text-xs"
-                    onClick={() => void openProject(p.id).then(() => navigate('/director?tab=storyboard'))}
-                  >
-                    <ListOrdered size={13} />
-                    剧本分镜
-                  </button>
-                  <button
-                    className="btn-ghost flex-1 !px-2 !py-1.5 text-xs"
-                    disabled={busy === p.id}
-                    title="导出整个工程（含资产图、参考图、成片等全部媒体）"
-                    onClick={() => void exportProject(p.id, p.name)}
-                  >
-                    <Download size={13} />
-                    {busy === p.id ? '导出中…' : '导出'}
-                  </button>
+                </>
+              )
+              return (
+                <div key={p.id} className="panel group overflow-hidden transition-colors hover:border-accent/40">
+                  {renaming ? (
+                    // 改名态不能包在 button 里（button 内不允许交互控件），改成普通容器
+                    <div className="block w-full text-left">{head}</div>
+                  ) : (
+                    <button
+                      className="block w-full text-left"
+                      onClick={() => void openProject(p.id).then(() => navigate('/assets'))}
+                    >
+                      {head}
+                    </button>
+                  )}
+                  <div className="mt-3 flex gap-2 border-t border-white/5 px-4 py-3">
+                    <button
+                      className="btn-ghost flex-1 !px-2 !py-1.5 text-xs"
+                      onClick={() => void openProject(p.id).then(() => navigate('/assets'))}
+                    >
+                      <FolderKanban size={13} />
+                      资产管理
+                    </button>
+                    <button
+                      className="btn-ghost flex-1 !px-2 !py-1.5 text-xs"
+                      onClick={() => void openProject(p.id).then(() => navigate('/director?tab=storyboard'))}
+                    >
+                      <ListOrdered size={13} />
+                      剧本分镜
+                    </button>
+                    <button
+                      className="btn-ghost flex-1 !px-2 !py-1.5 text-xs"
+                      disabled={busy === p.id}
+                      title="导出整个工程（含资产图、参考图、成片等全部媒体）"
+                      onClick={() => void exportProject(p.id, p.name)}
+                    >
+                      <Download size={13} />
+                      {busy === p.id ? '处理中…' : '导出'}
+                    </button>
+                  </div>
+                  {/* 第二行：工程管理（改名 / 复制 / 删除），与第一行的打开类操作分开，避免卡片按钮挤成一排 */}
+                  <div className="flex gap-2 border-t border-white/5 px-4 py-2">
+                    <button
+                      className="btn-ghost flex-1 !px-2 !py-1.5 text-xs"
+                      disabled={busy === p.id}
+                      title="重命名工程"
+                      onClick={() => {
+                        renameCancelled.current = false
+                        setRenamingId(p.id)
+                      }}
+                    >
+                      <Pencil size={13} />
+                      重命名
+                    </button>
+                    <button
+                      className="btn-ghost flex-1 !px-2 !py-1.5 text-xs"
+                      disabled={busy === p.id}
+                      title="复制整个工程（含全部剧本、分镜、资产与图片）为一份新工程"
+                      onClick={() => void duplicateOne(p)}
+                    >
+                      <Copy size={13} />
+                      复制
+                    </button>
+                    <button
+                      className="btn-ghost flex-1 !px-2 !py-1.5 text-xs text-rose-300 hover:text-rose-200"
+                      disabled={busy === p.id}
+                      title="删除工程（不可撤销）"
+                      onClick={() => setPendingDelete(p)}
+                    >
+                      <Trash2 size={13} />
+                      删除
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title="删除工程"
+          danger
+          confirmText="删除"
+          message={`确定要删除工程「${pendingDelete.name}」吗？\n\n会删除它的全部剧本、分镜、资产与图片（含 media/ 与 memory/ 目录），无法撤销。\n建议先「导出」备份一份工程包。`}
+          onConfirm={() => void confirmDelete()}
+          onCancel={() => setPendingDelete(null)}
+        />
+      )}
     </div>
   )
 }

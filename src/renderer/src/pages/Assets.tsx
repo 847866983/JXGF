@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BookText, Image, Layers, Plus } from 'lucide-react'
 import type { Asset, AssetKind } from '@shared/types'
 import { useApp } from '../store/app'
@@ -12,6 +12,7 @@ import { ScriptImportDialog, type ExtractedChar } from '../components/ScriptImpo
 import { MediaImage } from '../components/MediaImage'
 import { NoProject } from '../components/NoProject'
 import { Modal } from '../components/Modal'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { persistProject } from '../components/mutate'
 
 type Filter = 'all' | AssetKind
@@ -47,6 +48,10 @@ export default function Assets(): React.JSX.Element {
   const [batchOpen, setBatchOpen] = useState(false)
   const [scriptOpen, setScriptOpen] = useState(false)
   const [query, setQuery] = useState('')
+  /** 待确认删除的资产（非 null 时渲染确认弹窗） */
+  const [assetToDelete, setAssetToDelete] = useState<Asset | null>(null)
+  /** 删除进行中：防止连点触发两次删除 */
+  const deleteBusy = useRef(false)
 
   if (!project) {
     return (
@@ -169,16 +174,28 @@ export default function Assets(): React.JSX.Element {
     )
   }
 
-  const handleDelete = async (asset: Asset): Promise<void> => {
-    const count = (asset.images ?? []).length
-    if (!window.confirm(`确定删除整个「${asset.name}」角色卡吗？\n其下 ${count} 张图片会一并从项目和磁盘移除，此操作无法撤销。`)) return
-    const files = asset.images
-    await persistProject((draft) => {
-      draft.assets = draft.assets.filter((a) => a.id !== asset.id)
-    })
-    // 删资产后清理磁盘文件（主进程会检查是否被其它资产/分镜引用）
-    for (const f of files) void window.api.mediaDeleteFile(f)
-    closeForm()
+  /** 点删除：只弹确认弹窗，真正删除在 onConfirm 里做 */
+  const handleDelete = (asset: Asset): void => {
+    if (deleteBusy.current) return
+    setAssetToDelete(asset)
+  }
+
+  /** 确认后删除整个资产卡（含其下所有图片） */
+  const confirmDeleteAsset = async (asset: Asset): Promise<void> => {
+    if (deleteBusy.current) return
+    deleteBusy.current = true
+    setAssetToDelete(null)
+    try {
+      const files = asset.images
+      await persistProject((draft) => {
+        draft.assets = draft.assets.filter((a) => a.id !== asset.id)
+      })
+      // 删资产后清理磁盘文件（主进程会检查是否被其它资产/分镜引用）
+      for (const f of files) void window.api.mediaDeleteFile(f)
+      closeForm()
+    } finally {
+      deleteBusy.current = false
+    }
   }
 
   /** 把某张生成图设为绑定图（封面，视频生成时作为参考图传给模型） */
@@ -281,7 +298,7 @@ export default function Assets(): React.JSX.Element {
                 asset={asset}
                 onClick={() => openAsset(asset)}
                 onEdit={() => openEdit(asset)}
-                onDelete={() => void handleDelete(asset)}
+                onDelete={() => handleDelete(asset)}
               />
             ))}
           </div>
@@ -297,7 +314,7 @@ export default function Assets(): React.JSX.Element {
               {editing && (
                 <button
                   className="btn-ghost text-rose-300 hover:bg-rose-500/10"
-                  onClick={() => void handleDelete(editing)}
+                  onClick={() => handleDelete(editing)}
                 >
                   删除
                 </button>
@@ -408,6 +425,19 @@ export default function Assets(): React.JSX.Element {
         <ScriptImportDialog
           onClose={() => setScriptOpen(false)}
           onImport={(chars) => handleImportCharacters(chars)}
+        />
+      )}
+
+      {/* 删除整个资产卡的确认（级联删除磁盘图片，不可撤销） */}
+      {assetToDelete && (
+        <ConfirmDialog
+          title="删除资产卡"
+          message={`确定删除整个「${assetToDelete.name}」角色卡吗？\n其下 ${(assetToDelete.images ?? []).length} 张图片会一并从项目和磁盘移除，此操作无法撤销。`}
+          confirmText="删除资产卡"
+          cancelText="取消"
+          danger
+          onConfirm={() => void confirmDeleteAsset(assetToDelete)}
+          onCancel={() => setAssetToDelete(null)}
         />
       )}
     </div>

@@ -61,6 +61,7 @@ export const defaultUpscale: UpscaleSettings = {
   scale: 1,
   targetWidth: 1280,
   targetHeight: 704,
+  megapixels: 1,
   steps: 2,
   denoise: 0.45,
   audioDenoise: 0.3,

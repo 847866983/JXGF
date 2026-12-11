@@ -51,6 +51,14 @@ const api = {
     ipcRenderer.invoke(CH.projectImport),
   projectImportTemplate: (payload: { name: string; kind?: 'image' | 'video'; apiJson: unknown }) =>
     ipcRenderer.invoke(CH.projectImportTemplate, payload),
+  projectRename: (id: string, name: string): Promise<Project> =>
+    ipcRenderer.invoke(CH.projectRename, { id, name }),
+  projectDelete: (
+    id: string
+  ): Promise<{ ok?: boolean; active?: number; cancelled?: number; removed?: number }> =>
+    ipcRenderer.invoke(CH.projectDelete, { id }),
+  projectDuplicate: (id: string, name?: string): Promise<Project> =>
+    ipcRenderer.invoke(CH.projectDuplicate, { id, name }),
 
   memoryList: (): Promise<import('../shared/memory').MemoryEntry[]> => ipcRenderer.invoke(CH.memoryList),
   memoryRead: (key: string): Promise<string> => ipcRenderer.invoke(CH.memoryRead, key),
@@ -70,6 +78,8 @@ const api = {
     ipcRenderer.invoke(CH.aiTest, providerId),
   aiListModels: (providerId?: string): Promise<{ ok: boolean; models: string[]; message?: string }> =>
     ipcRenderer.invoke(CH.aiListModels, providerId),
+  /** 中断正在进行的 AI 对话（返回是否确有进行中的对话被中断） */
+  aiCancel: (): Promise<boolean> => ipcRenderer.invoke(CH.aiCancel),
 
   mediaDataUrl: (p: string): Promise<string | null> => ipcRenderer.invoke(CH.mediaDataUrl, p),
   filmExport: (source: string, suggestedName: string): Promise<{ cancelled?: boolean; ok?: boolean; outPath?: string; error?: string }> =>
@@ -83,6 +93,8 @@ const api = {
   jobList: () => ipcRenderer.invoke(CH.jobList),
   jobCancel: (jobId: string) => ipcRenderer.invoke(CH.jobCancel, jobId),
   jobRetry: (jobId: string) => ipcRenderer.invoke(CH.jobRetry, jobId),
+  /** 清除已完成 / 已取消的历史记录，返回剩余任务列表 */
+  jobClearFinished: (): Promise<import('../shared/types').JobInfo[]> => ipcRenderer.invoke(CH.jobClearFinished),
 
   updateInfo: (): Promise<UpdateInfo> => ipcRenderer.invoke(CH.updateInfo),
   updateCheck: (): Promise<UpdateInfo> => ipcRenderer.invoke(CH.updateCheck),

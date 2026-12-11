@@ -33,7 +33,7 @@ for (const name of needed) {
   const target = findPkg(name)
   if (!target) { console.log('未找到包:', name); continue }
   if (name.includes('/')) {
-    try { fs.mkdirSync(path.dirname(link), { recursive: true }) } catch {}
+    try { fs.mkdirSync(path.dirname(link), { recursive: true }) } catch { /* 目录可能已被创建/并发创建 */ }
   }
   try { fs.symlinkSync(target, link, 'junction'); console.log('已修复:', name, '->', path.relative(root, target)); created++ }
   catch (e) { console.log('修复失败:', name, e.code) }
