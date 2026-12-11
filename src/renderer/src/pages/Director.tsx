@@ -2,14 +2,21 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronDown, ChevronRight, Film, ImageIcon, Link2, PenLine, Play, Plus, Save, SlidersHorizontal, Sparkles, Wand2 } from 'lucide-react'
 import type { Episode, Script, Shot, Template, SegmentSettings, StageSamplerOptionsMap } from '@shared/types'
-import { DESK_PRESETS } from '@shared/node-params'
+import { DESK_PRESETS, withNodeParamsDefaults } from '@shared/node-params'
 import { useApp } from '../store/app'
 import { PageHeader } from '../components/ui'
 import { NoProject } from '../components/NoProject'
 import { ShotStatusBadge } from '../components/badges'
 import { Modal } from '../components/Modal'
 import { persistProject } from '../components/mutate'
-import DirectorStage from '../components/DirectorStage'
+import DirectorStage, {
+  CLARITY_TIERS,
+  describeClarityTier,
+  draftSizeFor,
+  recommendedClarityTier,
+  vramGBOf,
+  type ClarityTierId
+} from '../components/DirectorStage'
 import { GenerationInfoPanel } from '../components/GenerationInfoPanel'
 import { readStageDefaults } from '../lib/stageDefaults'
 import NodeParamsPanel from '../components/NodeParamsPanel'
@@ -17,6 +24,33 @@ import { alignFrames, defaultSegment, framesFor, getSegment, ratioOf } from '../
 import Storyboard from './Storyboard'
 
 const byIndex = (a: { index: number }, b: { index: number }): number => a.index - b.index
+
+/* ---------- 清晰度档位：选中的档位按「工程 + 剧集」记在 localStorage ----------
+ * shared/types.ts 的 Episode 没有档位字段（其他 agent 正在改共享类型），这里先用
+ * 本地存储记住选择；套档时真正写入的仍是 stages / upscale / nodeParams 这些既有字段。 */
+const CLARITY_STORE_PREFIX = 'jxgf.clarityTier'
+
+function clarityStoreKey(projectId: string, episodeId: string): string {
+  return `${CLARITY_STORE_PREFIX}:${projectId}:${episodeId}`
+}
+
+function readStoredClarityTier(key: string): ClarityTierId | 'custom' {
+  try {
+    const v = window.localStorage.getItem(key)
+    if (v === 'eco' || v === 'standard' || v === 'hd') return v
+  } catch {
+    /* localStorage 不可用 → 当作未套档 */
+  }
+  return 'custom'
+}
+
+function writeStoredClarityTier(key: string, id: ClarityTierId): void {
+  try {
+    window.localStorage.setItem(key, id)
+  } catch {
+    /* 存不了不影响本次套档 */
+  }
+}
 
 /** 按项目 + 剧集计算分镜时间线（组件渲染与连续生成循环共用，避免闭包拿旧数据） */
 function computeShots(p: { episodes: { id: string; index: number }[]; scenes: { id: string; episodeId: string; index: number }[]; shots: Shot[] }, episodeId: string): Shot[] {
@@ -83,6 +117,12 @@ export default function Director(): React.JSX.Element {
   const validTab = initialTab === 'storyboard' || initialTab === 'generation' ? initialTab : 'segment'
 
   const [episodeId, setEpisodeId] = useState('')
+  /** 生成前清晰度档位（'custom' = 未套档，沿用各面板里的旧参数） */
+  const [clarityTier, setClarityTier] = useState<ClarityTierId | 'custom'>('custom')
+  const clarityKey = project ? clarityStoreKey(project.id, episodeId) : ''
+  useEffect(() => {
+    setClarityTier(clarityKey ? readStoredClarityTier(clarityKey) : 'custom')
+  }, [clarityKey])
   // 剧集选择跨页面保持：切到生成队列会卸载本组件，局部 state 归零；
   // 这里从项目 settings.activeEpisodeId 恢复，只初始化一次，不覆盖用户后续切换。
   const episodeInitRef = useRef(false)
@@ -487,6 +527,88 @@ export default function Director(): React.JSX.Element {
     return Number.isFinite(n) && n > 0 ? n : d
   }
 
+  /* ============ 生成前清晰度档位 ============ */
+
+  /** 本机显存（GB）；未知按 0（最保守）处理 */
+  const clarityVramGB = vramGBOf(hardware?.gpu)
+  const clarityRecommended = recommendedClarityTier(clarityVramGB)
+
+  /**
+   * 套用清晰度档位：一次性覆盖「阶段开关 / 段级放大重绘 / 节点级参数」，
+   * 避免出现「界面显示 A、实际跑 B」。
+   * 覆盖范围：本剧集（episode.stages + episode.nodeParams + 所有分镜的 segment.stages/upscale）。
+   * 画布尺寸属于创作参数，**不随档位自动改**（另有「把画布降到草案档」显式按钮）。
+   */
+  const applyClarityTier = async (id: ClarityTierId): Promise<void> => {
+    const tier = CLARITY_TIERS[id]
+    const gb = clarityVramGB
+    const key = clarityKey
+    await persistProject((draft) => {
+      const ep = draft.episodes.find((x) => x.id === selectedEpisode.id)
+      if (!ep) return
+      const sceneIndex = new Map(
+        draft.scenes.filter((sc) => sc.episodeId === ep.id).map((sc) => [sc.id, sc.index] as const)
+      )
+      const epShots = draft.shots
+        .filter((sh) => sceneIndex.has(sh.sceneId))
+        .sort((a, b) => (sceneIndex.get(a.sceneId) ?? 0) - (sceneIndex.get(b.sceneId) ?? 0) || a.index - b.index)
+      // ① 全片阶段开关
+      ep.stages = { ...tier.stages }
+      // ② 节点级参数：只覆盖档位管的字段，其余（LoRA / Sigma / 预览 / 视频合成…）保留用户值
+      const np = withNodeParamsDefaults(ep.nodeParams)
+      ep.nodeParams = {
+        ...np,
+        memOpt: { ...np.memOpt!, preset: tier.memPreset(gb) },
+        selfLift: {
+          ...np.selfLift!,
+          // 级间倍率下限 1.0（节点约束），档位只做保守取值
+          scale: tier.selfLiftScale,
+          tiling: tier.selfLiftTiling,
+          // spatial = 切空间，最快最省；global_ram 虽更省 GPU 但依赖 native 稀疏注意力，缺依赖会直接报错
+          memMode: 'spatial',
+          tokenChunk: tier.tokenChunk(gb),
+          weightCache: tier.weightCache(gb)
+        },
+        vram: { ...np.vram!, guardGB: tier.guardGB(gb) },
+        upscaleTimeChunk: tier.upscaleTimeChunk
+      }
+      // ③ 段级：阶段开关 + 放大重绘（没建过 segment 的分镜顺带落一份默认段参数，否则档位对它们不生效）
+      const now = new Date().toISOString()
+      epShots.forEach((sh, i) => {
+        const base = sh.segment ?? defaultSegment(sh, preset, i)
+        sh.segment = {
+          ...base,
+          stages: { ...tier.stages },
+          upscale: { ...base.upscale, enabled: tier.upscaleEnabled, mode: '倍数', scale: tier.upscaleScale }
+        }
+        sh.updatedAt = now
+      })
+    })
+    if (key) writeStoredClarityTier(key, id)
+    setClarityTier(id)
+    showNotice(`已套用「${tier.label}」并重置：${describeClarityTier(tier, gb).join('；')}`)
+  }
+
+  /** 显式操作：把本剧集所有段的画布降到该比例下的最小档（草案档） */
+  const shrinkCanvasToDraft = async (): Promise<void> => {
+    let n = 0
+    await persistProject((draft) => {
+      const sceneIds = new Set(draft.scenes.filter((sc) => sc.episodeId === selectedEpisode.id).map((sc) => sc.id))
+      const epShots = draft.shots.filter((sh) => sceneIds.has(sh.sceneId))
+      const now = new Date().toISOString()
+      epShots.forEach((sh, i) => {
+        const base = sh.segment ?? defaultSegment(sh, preset, i)
+        const [w, h] = draftSizeFor(base.width, base.height)
+        if (w === base.width && h === base.height) return
+        sh.segment = { ...base, width: w, height: h, ratio: ratioOf(w, h) }
+        sh.updatedAt = now
+        n += 1
+      })
+    })
+    showNotice(n > 0 ? `已把 ${n} 段的画布降到草案档（显存占用随像素数线性下降）` : '所有段已经是该比例下的最小画布档')
+    window.setTimeout(() => showNotice(null), 5000)
+  }
+
   const buildH3 = (shot: Shot, index: number): Record<string, unknown> => {
     const s = segOf(shot)
     const chainName = `${project.name}·${selectedEpisode.title}`
@@ -499,7 +621,9 @@ export default function Director(): React.JSX.Element {
       ref_image_size: s.refImageSize,
       ref_video_size: s.refVideoSize,
       ref_video_fps: s.refVideoFps,
-      ref_scale_hd: s.refScaleHd,
+      // 参考档位倍数：后端 csglide_cast._ref_hd_scale() 是 max(1.0, m)，小于 1 静默按 1 跑。
+      // 这里显式钳到 1，保证「界面显示的」=「实际跑的」。
+      ref_scale_hd: Math.max(1, Number(s.refScaleHd) || 1),
       bridge_adapter: s.bridgeAdapter,
       bridge_alpha: s.bridgeAlpha,
       bridge_mode: s.bridgeMode,
@@ -1218,6 +1342,12 @@ export default function Director(): React.JSX.Element {
           onRequestWholeFilm={() => requestWholeFilm()}
           onRegenShot={(shotId) => void regenShot(shotId)}
           onContinueToNext={(shotId) => void continueToNext(shotId)}
+          clarityTier={clarityTier}
+          clarityRecommended={clarityRecommended}
+          clarityVramGB={clarityVramGB}
+          clarityCanvasMP={curSeg ? (curSeg.width * curSeg.height) / 1e6 : 0}
+          onClarity={(id) => void applyClarityTier(id)}
+          onShrinkCanvas={() => void shrinkCanvasToDraft()}
         />
       </div>
       {paramsShotId && (() => {
@@ -1267,15 +1397,19 @@ function SegmentParamsModal({
   const setRife = <K extends keyof SegmentSettings['rife']>(k: K, v: SegmentSettings['rife'][K]): void =>
     setS((p) => ({ ...p, rife: { ...p.rife, [k]: v } }))
 
-  const numField = (label: string, value: number, onChange: (n: number) => void, step = 1): React.JSX.Element => (
+  const numField = (label: string, value: number, onChange: (n: number) => void, step = 1, min?: number): React.JSX.Element => (
     <div>
       <label className="label">{label}</label>
       <input
         type="number"
         step={step}
+        min={min}
         className="field"
         value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
+        onChange={(e) => {
+          const n = Number(e.target.value)
+          onChange(min !== undefined ? Math.max(min, Number.isFinite(n) ? n : min) : n)
+        }}
       />
     </div>
   )
@@ -1372,7 +1506,11 @@ function SegmentParamsModal({
             </div>
             {numField('视频参考尺寸', s.refVideoSize, (n) => set('refVideoSize', n))}
             {numField('参考视频 fps', s.refVideoFps, (n) => set('refVideoFps', n))}
-            {numField('参考档位倍数', s.refScaleHd, (n) => set('refScaleHd', n), 0.1)}
+            {/* 下限锁 1.0：后端 _ref_hd_scale() 是 max(1.0, m)，填小于 1 不报错但静默按 1 跑 */}
+            {numField('参考档位倍数', Math.max(1, s.refScaleHd), (n) => set('refScaleHd', n), 0.1, 1)}
+          </div>
+          <div className="mt-1 text-[11px] text-slate-600">
+            参考档位倍数只能放大、不能降低（下限 1.0）；填小于 1 的值（如 0.2）后端不会报错，但一律按 1.0 执行。
           </div>
         </section>
 

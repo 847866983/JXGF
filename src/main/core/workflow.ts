@@ -604,6 +604,34 @@ function syncH3DeskChain(clone: Workflow): void {
 }
 
 /**
+ * 节点包「放大模式」白名单（BanZhang_MMH3_UpscaleParams / BanZhang_ImageHiResUpscale
+ * 的 INPUT_TYPES 逐字一致）。节点内部是
+ * `{"按倍数": "scale", "目标尺寸": "target", "兆像素": "megapixels"}[放大模式]`，
+ * 传白名单外的值直接 KeyError，整次生成失败。
+ */
+export const NODE_UPSCALE_MODES = ['按倍数', '目标尺寸', '兆像素'] as const
+export type NodeUpscaleMode = (typeof NODE_UPSCALE_MODES)[number]
+
+/**
+ * 软件内部枚举（UpscaleSettings.mode：'倍数' | '目标尺寸'）→ 节点白名单字符串。
+ *
+ * 【为什么必须在注入边界翻译】UI 下拉的 value 是 '倍数'，节点只认 '按倍数'；
+ * 之前 `up.enabled ? up.mode : '按倍数'` 在启用时把 '倍数' 原样写进工作流，
+ * 放大重绘一开就必炸。这里做唯一的一次翻译，types.ts / Director.tsx 都不用动。
+ *
+ * 兜底：已经是白名单值（含 '兆像素'）原样放行；其余脏值（老工程残留、undefined、
+ * 手改 JSON）一律落到 '按倍数' —— 绝不把非法值漏进工作流。
+ */
+export function toNodeUpscaleMode(mode: unknown, fallback: NodeUpscaleMode = '按倍数'): NodeUpscaleMode {
+  const raw = typeof mode === 'string' ? mode.trim() : ''
+  if ((NODE_UPSCALE_MODES as readonly string[]).includes(raw)) return raw as NodeUpscaleMode
+  if (raw === '倍数' || raw === '按倍率' || raw === 'scale') return '按倍数'
+  if (raw === '目标' || raw === 'target') return '目标尺寸'
+  if (raw === '百万像素' || raw === 'megapixels') return '兆像素'
+  return fallback
+}
+
+/**
  * 放大重绘参数注入（BanZhang_MMH3_Upscale / UpscaleParams）。
  */
 function applyUpscaleParams(clone: Workflow, up: UpscaleSettings): void {
@@ -707,9 +735,17 @@ function applyUpscaleParams(clone: Workflow, up: UpscaleSettings): void {
       // 关闭时把倍数压到下限 1.0（这个节点只能放大不能缩小，1 = 原尺寸直通）；
       // 不压的话 2400 宽的图会被放大到 4800，6GB 卡直接卡死。
       if ('放大倍数' in i) i['放大倍数'] = up.enabled ? Math.max(1, up.scale) : 1
-      if ('放大模式' in i && !up.enabled) i['放大模式'] = '按倍数'
+      // 关闭时固定「按倍数」；启用时不覆盖模板原配的合法模式（可能是「兆像素」），
+      // 只有模板里是白名单外的脏值时才用软件枚举纠正，避免整次生成 KeyError。
+      if ('放大模式' in i) {
+        if (!up.enabled) i['放大模式'] = '按倍数'
+        else if (!(NODE_UPSCALE_MODES as readonly string[]).includes(String(i['放大模式']))) {
+          i['放大模式'] = toNodeUpscaleMode(up.mode)
+        }
+      }
     } else if (ct === 'BanZhang_MMH3_UpscaleParams') {
-      if ('放大模式' in i) i['放大模式'] = up.enabled ? up.mode : '按倍数'
+      // 【关键】软件枚举 '倍数' 必须翻译成节点认的 '按倍数'，否则节点内部字典取值 KeyError。
+      if ('放大模式' in i) i['放大模式'] = up.enabled ? toNodeUpscaleMode(up.mode) : '按倍数'
       if ('放大倍数' in i) i['放大倍数'] = up.enabled ? Math.max(1, up.scale) : 1
       if ('目标宽度' in i) i['目标宽度'] = up.targetWidth
       if ('目标高度' in i) i['目标高度'] = up.targetHeight

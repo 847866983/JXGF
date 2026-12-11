@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import {
-  ChevronLeft, ChevronRight, Eye, Film, Link2,
+  ChevronLeft, ChevronRight, Eye, Film, Info, Link2,
   PenLine, Play, Settings2, Wand2
 } from 'lucide-react'
 import type { SegmentSettings, Shot } from '@shared/types'
+import { MEM_PRESETS } from '@shared/node-params'
 import { alignFrames, framesFor, ratioOf, RATIO_OPTIONS } from '../lib/segment'
 import LocalFilm, { type LocalClip } from './LocalFilm'
 import DeskPanel from './DeskPanel'
@@ -70,6 +71,18 @@ export interface DirectorStageProps {
   onRegenShot: (shotId: string) => void
   /** 潜空间续接：把当前段末尾当下一段开头，设置下一段并生成 */
   onContinueToNext: (shotId: string) => void
+  /** 生成前清晰度档位：当前档位（custom = 未套档，沿用用户现有参数） */
+  clarityTier: ClarityTierId | 'custom'
+  /** 按本机显存推荐的档位 */
+  clarityRecommended: ClarityTierId
+  /** 本机显存（GB），未知为 0 */
+  clarityVramGB: number
+  /** 当前段画布像素数（百万像素），用于提示是否超出该档建议 */
+  clarityCanvasMP: number
+  /** 套用某个清晰度档位（一次性改 阶段/放大重绘/SelfLift/显存/时间分块） */
+  onClarity: (id: ClarityTierId) => void
+  /** 把本剧集所有段的画布降到草案档（显式操作，不随档位自动执行） */
+  onShrinkCanvas: () => void
 }
 
 const fieldCls =
@@ -165,6 +178,160 @@ const COMMON_SIZES: SizePreset[] = [
   [960, 544], [896, 512], [896, 480, '低配档'], [800, 448],
   [768, 448], [672, 384], [608, 352], [576, 320]
 ]
+
+/* ========================================================================
+ * 生成前「清晰度档位」
+ *
+ * 背景：省显存的开关散落在三个面板里（阶段开关 / 段级放大重绘 / 节点级参数），
+ * 用户没法一次调对 —— 于是「界面显示 A、实际跑 B」。
+ * 这里把一档 = 一组同时生效的值，套用时一次性写进：
+ *   ① stages（一采/二采/三采/超分）—— 关掉的阶段整组节点不执行（workflow-convert 级联删除）
+ *   ② segment.upscale（放大重绘：倍数 / 模式）—— 关闭时放大倍数锁 1.0（节点下限就是 1）
+ *   ③ nodeParams.selfLift（满分辨率分块 / token 分块 / 权重缓存 / 级间倍率）
+ *   ④ nodeParams.memOpt（BanZhang_H3MemoryOptimizer 省显存档位）
+ *   ⑤ nodeParams.vram（显存守卫预留）
+ *   ⑥ nodeParams.upscaleTimeChunk（放大时间分块）
+ *
+ * ⚠️ 口径与 src/main/core/template-adapt.ts 完全一致（tokenChunk / weightCache / guardGB
+ *    的显存分档），这样「界面显示的值」= 「实际注入的值」，不会两套数。
+ * ⚠️ 「0.2」这类降分辨率值**不能填**：UpscaleParams.放大倍数 与 SelfLift.级间倍率
+ *    的下限都是 1.0，填小于 1 要么被钳到 1，要么反向放大（显存猛增）。
+ *    省显存只能靠：关二采三采 + 分块调小 + 缩小画布。
+ * ==================================================================== */
+
+export type ClarityTierId = 'eco' | 'standard' | 'hd'
+
+export interface ClarityTier {
+  id: ClarityTierId
+  label: string
+  /** 一句话适用人群 */
+  fit: string
+  desc: string
+  /** 阶段开关：关掉的阶段整组节点不执行 */
+  stages: { first: boolean; second: boolean; third: boolean; superRes: boolean }
+  /** 段级放大重绘（H3 链路写进 BanZhang_MMH3_UpscaleParams） */
+  upscaleEnabled: boolean
+  upscaleScale: number
+  /** BanZhang_H3MemoryOptimizer 省显存档位 */
+  memPreset: (gb: number) => string
+  /** SelfLift 级间倍率（节点下限 1.0） */
+  selfLiftScale: string
+  /** SelfLift 满分辨率分块 */
+  selfLiftTiling: string
+  /** SelfLift token 分块大小（口径同 template-adapt.pickTokenChunk） */
+  tokenChunk: (gb: number) => number
+  /** SelfLift 权重缓存预算（口径同 template-adapt.pickWeightCache） */
+  weightCache: (gb: number) => number
+  /** 显存守卫预留 GB（口径同 template-adapt 的 VRAM_Guard 分档） */
+  guardGB: (gb: number) => number
+  /** 放大时间分块 */
+  upscaleTimeChunk: string
+  /** 该档建议的画布上限（百万像素），仅作提示，不自动改画布 */
+  maxMP: number
+}
+
+/** token 分块：与 template-adapt.pickTokenChunk 同口径 */
+const tierTokenChunk = (gb: number): number =>
+  gb >= 24 ? 8192 : gb >= 12 ? 4096 : gb >= 8 ? 2048 : 1024
+/** 权重缓存：与 template-adapt.pickWeightCache 同口径 */
+const tierWeightCache = (gb: number): number =>
+  gb >= 24 ? 8 : gb >= 16 ? 6 : gb >= 12 ? 4 : gb >= 8 ? 2 : 1
+/** 显存守卫预留：与 template-adapt 的 VRAM_Guard 分档同口径 */
+const tierGuardGB = (gb: number): number => (gb >= 12 ? 0.5 : gb >= 8 ? 0.8 : 1.0)
+/** H3 主模型省显存档位：与 template-adapt.pickMemPreset 同口径 */
+const tierMemPreset = (gb: number): string =>
+  gb >= 16 ? MEM_PRESETS[0] : gb >= 8 ? MEM_PRESETS[1] : MEM_PRESETS[2]
+
+export const CLARITY_TIERS: Record<ClarityTierId, ClarityTier> = {
+  eco: {
+    id: 'eco',
+    label: '极速省显存',
+    fit: '6~8GB 卡 / 显存吃紧',
+    desc: '只跑一采，不放大不超分；SelfLift 切 16 块、H3 开启强力省显存、显存守卫多留 1GB。',
+    stages: { first: true, second: false, third: false, superRes: false },
+    upscaleEnabled: false,
+    upscaleScale: 1,
+    memPreset: () => MEM_PRESETS[2],
+    selfLiftScale: '1.5',
+    selfLiftTiling: '16 块（低显存救急）',
+    tokenChunk: () => 1024,
+    weightCache: () => 1,
+    guardGB: () => 1.0,
+    upscaleTimeChunk: '12',
+    maxMP: 0.5
+  },
+  standard: {
+    id: 'standard',
+    label: '标准',
+    fit: '12GB+ 卡',
+    desc: '一采 + 二采，不做放大重绘与超分；分块 / 缓存 / 预留按本机显存自动取档。',
+    stages: { first: true, second: true, third: false, superRes: false },
+    upscaleEnabled: false,
+    upscaleScale: 1,
+    memPreset: tierMemPreset,
+    selfLiftScale: '1.5',
+    selfLiftTiling: '自动（按显存智能规划）',
+    tokenChunk: tierTokenChunk,
+    weightCache: tierWeightCache,
+    guardGB: tierGuardGB,
+    upscaleTimeChunk: '自动（按显存）',
+    maxMP: 1.0
+  },
+  hd: {
+    id: 'hd',
+    label: '高清',
+    fit: '16GB+ 卡',
+    desc: '三采全开 + 放大重绘 1.5× + RTX 超分；真放大模型由模板按显存自动保留（≥12GB）。',
+    stages: { first: true, second: true, third: true, superRes: true },
+    upscaleEnabled: true,
+    upscaleScale: 1.5,
+    memPreset: tierMemPreset,
+    selfLiftScale: '1.5',
+    selfLiftTiling: '自动（按显存智能规划）',
+    tokenChunk: tierTokenChunk,
+    weightCache: tierWeightCache,
+    guardGB: tierGuardGB,
+    upscaleTimeChunk: '自动（按显存）',
+    maxMP: 2.0
+  }
+}
+
+export const CLARITY_TIER_LIST: ClarityTier[] = [CLARITY_TIERS.eco, CLARITY_TIERS.standard, CLARITY_TIERS.hd]
+
+/** 本机显存（GB）。未知显存返回 0（= 走最保守档）。 */
+export function vramGBOf(gpu: { vramMB: number; vramKnown: boolean } | undefined | null): number {
+  if (!gpu || !gpu.vramKnown) return 0
+  const gb = gpu.vramMB / 1024
+  return Number.isFinite(gb) && gb > 0 ? gb : 0
+}
+
+/** 默认档位：按本机显存给（16GB+ 高清 / 12GB+ 标准 / 其余或未知 → 极速省显存）。 */
+export function recommendedClarityTier(gb: number): ClarityTierId {
+  if (gb >= 16) return 'hd'
+  if (gb >= 12) return 'standard'
+  return 'eco'
+}
+
+/** 该档位具体改了哪些字段（界面提示用，逐字对应实际写入的字段） */
+export function describeClarityTier(tier: ClarityTier, gb: number): string[] {
+  const st = tier.stages
+  const on = [st.first && '一采', st.second && '二采', st.third && '三采', st.superRes && '超分'].filter(Boolean)
+  return [
+    `生成阶段：${on.join(' / ')}（关掉的阶段整组节点不执行）`,
+    `放大重绘：${tier.upscaleEnabled ? `开启 · 按倍数 ${tier.upscaleScale}×` : '关闭（放大倍数锁 1.0 = 不放大）'}`,
+    `SelfLift：级间倍率 ${tier.selfLiftScale} · 满分辨率分块「${tier.selfLiftTiling}」 · token 分块 ${tier.tokenChunk(gb)} · 权重缓存 ${tier.weightCache(gb)}GB`,
+    `H3 显存优化：${tier.memPreset(gb)}`,
+    `显存守卫预留：${tier.guardGB(gb)} GB`,
+    `放大时间分块：${tier.upscaleTimeChunk}`
+  ]
+}
+
+/** 该比例下最小的画布档位（草案档），用于「一键把画布降到草案档」 */
+export function draftSizeFor(w: number, h: number): [number, number] {
+  const list = SIZE_PRESETS[ratioOf(w, h)]?.length ? SIZE_PRESETS[ratioOf(w, h)] : COMMON_SIZES
+  const last = list[list.length - 1]
+  return [last[0], last[1]]
+}
 
 /** 「规格」tab：参考图的密集参数表，字段与 SegmentSettings 一一对应 */
 function SpecPanel({
@@ -284,9 +451,17 @@ function SpecPanel({
         <span className="text-[11px] text-slate-600">fps</span>
       </Row>
 
-      <Row label="放大重叠" hint={seg.refScaleHd === 1 ? '不额外缩放' : undefined}>
+      <Row label="放大重叠" hint={seg.refScaleHd <= 1 ? '不额外缩放（只能放大，不能低于 1）' : undefined}>
         <span className="text-[11px] text-slate-500">参考档位倍数</span>
-        <NumCell value={seg.refScaleHd} onCommit={(n) => patch({ refScaleHd: n })} className="w-12" step={0.1} min={0.1} />
+        {/* 下限锁 1.0：后端 csglide_cast._ref_hd_scale() 是 max(1.0, m)，填小于 1 会静默按 1 跑 */}
+        <NumCell
+          value={Math.max(1, seg.refScaleHd)}
+          onCommit={(n) => patch({ refScaleHd: n })}
+          className="w-12"
+          step={0.1}
+          min={1}
+          title="参考档位倍数：只能放大，不能降低（下限 1.0）。后端对小于 1 的值一律按 1.0 执行，不会报错。"
+        />
       </Row>
 
       <Row label="抽帧" hint={seg.rife.fps >= 24 ? '不抽帧' : `抽到 ${seg.rife.fps} fps`}>
@@ -420,6 +595,9 @@ function SpecPanel({
 export default function DirectorStage(props: DirectorStageProps): React.JSX.Element {
   const { shots, curShot, curSeg, prompt } = props
   const [tab, setTab] = useState<'spec' | 'prompt' | 'ref'>('spec')
+  const [clarityOpen, setClarityOpen] = useState(false)
+  const activeTier = props.clarityTier === 'custom' ? null : CLARITY_TIERS[props.clarityTier]
+  const recommendedTier = CLARITY_TIERS[props.clarityRecommended]
 
   // 提示词自动保存（停顿 1.2 秒）；失焦也立刻保存
   useEffect(() => {
@@ -500,6 +678,31 @@ export default function DirectorStage(props: DirectorStageProps): React.JSX.Elem
           >
             {props.episodes.map((ep) => <option key={ep.id} value={ep.id}>{ep.title}</option>)}
           </select>
+          {/* 生成前清晰度档位：一档同时改 阶段开关 / 放大重绘 / SelfLift 分块 / 显存守卫 */}
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] text-slate-600">清晰度</span>
+            <select
+              className={`${fieldCls} w-[118px] ${props.clarityTier === 'custom' ? 'border-amber-500/60 text-amber-200' : ''}`}
+              value={props.clarityTier}
+              onChange={(e) => {
+                const v = e.target.value
+                if (v !== 'custom') props.onClarity(v as ClarityTierId)
+              }}
+              title="生成前选清晰度档位：一档同时改 阶段开关 / 放大重绘 / SelfLift 分块 / 显存守卫 / 放大时间分块"
+            >
+              {CLARITY_TIER_LIST.map((t) => (
+                <option key={t.id} value={t.id}>{t.label} · {t.fit}</option>
+              ))}
+              <option value="custom" disabled>自定义（未套档）</option>
+            </select>
+            <button
+              className={`rounded p-1 text-[11px] ${clarityOpen ? 'text-accent-300' : 'text-slate-500 hover:text-slate-200'}`}
+              onClick={() => setClarityOpen((v) => !v)}
+              title="查看该档位具体改了什么"
+            >
+              <Info size={13} />
+            </button>
+          </div>
           <button className="btn-ghost px-2.5 py-1 text-[11px]" onClick={props.onOpenParams} title="SLA / 显存 / Sigma / 视频合成 / RTX / LoRA 等全片节点参数">
             <Settings2 size={12} /> 节点参数
           </button>
@@ -515,6 +718,49 @@ export default function DirectorStage(props: DirectorStageProps): React.JSX.Elem
           </button>
         </div>
       </div>
+
+      {/* ============ 清晰度档位说明：生成前可见，逐条列出该档实际写入的字段 ============ */}
+      {(clarityOpen || props.clarityTier === 'custom') && (
+        <div className="panel px-3 py-2 text-[11px] leading-relaxed text-slate-400">
+          {activeTier ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-slate-200">当前档位：{activeTier.label}</span>
+                <span className="rounded bg-white/[0.05] px-1.5 py-0.5 text-slate-500">{activeTier.fit}</span>
+                <span className="text-slate-500">{activeTier.desc}</span>
+              </div>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-500">
+                {describeClarityTier(activeTier, props.clarityVramGB).map((line) => <li key={line}>{line}</li>)}
+              </ul>
+            </>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-amber-300">当前未套用任何档位 —— 参数仍是各面板里的旧值。</span>
+              <button className="btn-ghost px-2 py-0.5 text-[11px]" onClick={() => props.onClarity(props.clarityRecommended)}>
+                套用推荐档：{recommendedTier.label}
+              </button>
+              <span className="text-slate-500">
+                {props.clarityVramGB > 0
+                  ? `本机显存 ${props.clarityVramGB.toFixed(1)} GB → 推荐「${recommendedTier.label}」`
+                  : '未检测到显存 → 默认推荐最省显存的「极速省显存」'}
+              </span>
+            </div>
+          )}
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 border-t border-white/5 pt-1.5">
+            <span className={props.clarityCanvasMP > (activeTier?.maxMP ?? 0) && activeTier ? 'text-amber-300' : 'text-slate-500'}>
+              本段画布 {props.clarityCanvasMP.toFixed(2)} MP
+              {activeTier ? `（该档建议 ≤ ${activeTier.maxMP.toFixed(1)} MP）` : ''}
+            </span>
+            <button className="btn-ghost px-2 py-0.5 text-[11px]" onClick={props.onShrinkCanvas} title="把本剧集所有段的画布降到该比例下的最小档（草案档），显存占用按像素数线性下降">
+              把画布降到草案档
+            </button>
+            <span className="text-slate-600">
+              放大倍数 / 级间倍率的下限是 1.0，填 0.2 不会降分辨率（会被钳回 1.0 或反向放大）；
+              省显存要靠「关二采三采 + 分块调小 + 缩小画布」。
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* ============ 主体：左监视器 / 右参数面板 ============ */}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.06fr)] gap-3">
@@ -541,6 +787,21 @@ export default function DirectorStage(props: DirectorStageProps): React.JSX.Elem
             <button className="btn-primary w-full" disabled={!curShot || props.submitting} onClick={props.onGenerateOne}>
               <Wand2 size={13} /> {props.submitting ? '渲染中…' : '渲染本段'}
             </button>
+            <div className="mt-1.5 text-center text-[11px] text-slate-500">
+              清晰度档位：
+              <span className={activeTier ? 'text-accent-300' : 'text-amber-300'}>
+                {activeTier ? activeTier.label : '未套档'}
+              </span>
+              {activeTier && (
+                <span className="text-slate-600">
+                  {' · '}
+                  {[activeTier.stages.first && '一采', activeTier.stages.second && '二采', activeTier.stages.third && '三采', activeTier.stages.superRes && '超分']
+                    .filter(Boolean)
+                    .join('/')}
+                  {activeTier.upscaleEnabled ? ` · 放大 ${activeTier.upscaleScale}×` : ' · 不放大'}
+                </span>
+              )}
+            </div>
           </div>
         </section>
 

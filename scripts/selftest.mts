@@ -12,7 +12,7 @@ import crypto from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { PRESETS, presetFor } from '../src/main/core/presets.ts'
-import { appendRefTags, buildWorkflow, extractH3Chain, injectH3Prompt, injectH3RefImages, injectH3RefVideos } from '../src/main/core/workflow.ts'
+import { appendRefTags, buildWorkflow, extractH3Chain, injectH3Prompt, injectH3RefImages, injectH3RefVideos, NODE_UPSCALE_MODES, toNodeUpscaleMode } from '../src/main/core/workflow.ts'
 import { composeDeskText, normalizeRefs, dropUnbackedRefs, filterSlotsByPrompt, presentationOrder, emptySlots, alignFrames, nearestFrames } from '../src/main/core/h3-prompt.ts'
 import { buildSegmentContracts, refSlotsFromFiles, aliasEnabled } from '../src/main/core/h3-contract.ts'
 import { applyNodeParams, readNodeParams } from '../src/main/core/node-inject.ts'
@@ -1619,6 +1619,75 @@ ok('千问 prompt_text 空串不能再覆盖面板提示词', () => {
   const q = JSON.parse(String(wf['284'].inputs.qwen_data))
   assert.equal(q.prompt, want, 'qwen_data.prompt 必须是用户提示词')
   assert.equal(wf['284'].inputs.prompt_text, want, 'prompt_text 不能留空串——节点会把面板提示词覆盖成空')
+})
+
+// ---- 放大模式枚举翻译（软件 '倍数' → 节点 '按倍数'，否则节点内部字典取值 KeyError）----
+const upscaleModeTpl = {
+  id: 'tpl_upmode',
+  name: 'upmode',
+  kind: 'video' as const,
+  description: '',
+  apiJson: {
+    '1': { class_type: 'CSGlideCastCS', inputs: { h3_data: '{"mode":"t2v","width":576,"height":320,"length":22}' } },
+    '2': { class_type: 'BanZhang_MMH3_UpscaleParams', inputs: { 放大模式: '按倍数', 放大倍数: 1, 目标宽度: 1280, 目标高度: 704, 每块帧数: 107, 重叠帧数: 22 } },
+    '3': { class_type: 'BanZhang_ImageHiResUpscale', inputs: { 放大模式: '按倍数', 放大倍数: 2 } }
+  },
+  mapping: { version: 1 },
+  createdAt: new Date().toISOString()
+}
+const upSettings = (mode: string, enabled = true): never => ({
+  enabled,
+  mode,
+  scale: 2,
+  targetWidth: 1280,
+  targetHeight: 704,
+  steps: 2,
+  denoise: 0.45,
+  audioDenoise: 0.3,
+  sampler: 'euler',
+  scheduler: 'simple',
+  tileFrames: 107,
+  overlapFrames: 22
+}) as never
+
+ok('放大重绘启用+默认模式：注入的「放大模式」必须落在节点白名单内', () => {
+  const wf = buildWorkflow(upscaleModeTpl, { upscale: upSettings('倍数') }) as Record<string, { inputs: Record<string, unknown> }>
+  const mode = String(wf['2'].inputs['放大模式'])
+  assert.ok((NODE_UPSCALE_MODES as readonly string[]).includes(mode), `放大模式「${mode}」不在节点白名单 ${NODE_UPSCALE_MODES.join('/')} 内，节点会 KeyError`)
+  assert.equal(mode, '按倍数', "软件枚举 '倍数' 必须翻译成节点认的 '按倍数'")
+  assert.equal(String(wf['3'].inputs['放大模式']), '按倍数', '图片高清放大节点同样不能漏出脏值')
+})
+
+ok('放大模式：目标尺寸 / 关闭 / 脏值兜底', () => {
+  const target = buildWorkflow(upscaleModeTpl, { upscale: upSettings('目标尺寸') }) as Record<string, { inputs: Record<string, unknown> }>
+  assert.equal(target['2'].inputs['放大模式'], '目标尺寸')
+
+  const off = buildWorkflow(upscaleModeTpl, { upscale: upSettings('倍数', false) }) as Record<string, { inputs: Record<string, unknown> }>
+  assert.equal(off['2'].inputs['放大模式'], '按倍数', '关闭放大时固定按倍数')
+  assert.equal(off['2'].inputs['放大倍数'], 1)
+
+  for (const dirty of ['', '瞎写', 'scale', undefined]) {
+    const bad = buildWorkflow(upscaleModeTpl, { upscale: upSettings(dirty as string) }) as Record<string, { inputs: Record<string, unknown> }>
+    const mode = String(bad['2'].inputs['放大模式'])
+    assert.ok((NODE_UPSCALE_MODES as readonly string[]).includes(mode), `脏值 ${String(dirty)} 不能漏进工作流（得到 ${mode}）`)
+  }
+
+  // 模板里原本就是合法值（兆像素）时不得被软件枚举覆盖
+  const mpTpl = { ...upscaleModeTpl, apiJson: { ...upscaleModeTpl.apiJson, '3': { class_type: 'BanZhang_ImageHiResUpscale', inputs: { 放大模式: '兆像素', 放大倍数: 2 } } } }
+  const mp = buildWorkflow(mpTpl, { upscale: upSettings('倍数') }) as Record<string, { inputs: Record<string, unknown> }>
+  assert.equal(mp['3'].inputs['放大模式'], '兆像素', '模板原配的合法模式要保留')
+})
+
+ok('toNodeUpscaleMode 映射表', () => {
+  assert.equal(toNodeUpscaleMode('倍数'), '按倍数')
+  assert.equal(toNodeUpscaleMode('目标尺寸'), '目标尺寸')
+  assert.equal(toNodeUpscaleMode('按倍数'), '按倍数')
+  assert.equal(toNodeUpscaleMode('兆像素'), '兆像素')
+  assert.equal(toNodeUpscaleMode('目标'), '目标尺寸')
+  assert.equal(toNodeUpscaleMode(undefined), '按倍数')
+  assert.equal(toNodeUpscaleMode(null), '按倍数')
+  assert.equal(toNodeUpscaleMode(123), '按倍数')
+  assert.equal(toNodeUpscaleMode('未知值', '目标尺寸'), '目标尺寸')
 })
 
 console.log(`\nselftest: ${pass} passed, ${fail} failed`)

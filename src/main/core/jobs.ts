@@ -232,6 +232,9 @@ export class JobManager {
           (template.kind === 'image'
             ? {
                 enabled: openUpscale,
+                // 注意：这里的 '倍数' 是软件内部枚举，节点只认 '按倍数'。
+                // 翻译统一在 workflow.ts 的 toNodeUpscaleMode() 注入边界完成，
+                // 切勿在此直接改成节点字符串（会与 types.ts / 导演台下拉对不上）。
                 mode: '倍数' as const,
                 scale: openUpscale ? 2 : 1,
                 targetWidth: 2048,

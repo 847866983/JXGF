@@ -463,7 +463,11 @@ export function CharacterAssetWizard({ asset, onClose }: { asset: Asset; onClose
                 {!editOpen && (
                   <button
                     className="btn-ghost !px-2 !py-1 text-xs"
-                    disabled={busy || !hasEdit}
+                    // 【20261211 修复】模板只在「提交」时才需要，不该把「打开输入框」也一起禁掉。
+                    // 旧写法 disabled={busy || !hasEdit}：引擎切到 MOSS 或模板名不匹配时按钮直接置灰，
+                    // 用户连输入框都打不开，表现为「局部编辑没办法输入文字」。
+                    // 现在展开只受 busy 限制；缺模板时照常可写，只是不能提交，并在下方给出提示。
+                    disabled={busy}
                     onClick={() => setEditOpen(true)}
                   >
                     展开
@@ -478,6 +482,13 @@ export function CharacterAssetWizard({ asset, onClose }: { asset: Asset; onClose
                     onChange={(e) => setEditPrompt(e.target.value)}
                     placeholder="例如：短发改成长发、外套换成黑色、去掉眼镜…"
                   />
+                  {!hasEdit && (
+                    <div className="text-xs text-amber-400/80">
+                      {engine === 'moss'
+                        ? 'MOSS 为纯文生图引擎，不支持局部编辑——可先写好指令，切换到千问或 Krea2 引擎后再提交'
+                        : '当前引擎缺少「图片编辑」工作流模板，无法提交——可先写好指令，补齐模板后再提交'}
+                    </div>
+                  )}
                   <div className="flex gap-2">
                     <button
                       className="btn-primary flex-1"

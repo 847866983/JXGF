@@ -128,6 +128,9 @@ export default function NodeParamsPanel({ initial, loraFiles, onSave, onClose }:
       <div className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200/90">
         这些参数直接对应 ComfyUI 工作流里的 节点包节点。<b>只保存你改过的项</b>——没改的字段继续跟随机显存自动适配。
         不确定含义的项保持默认即可。
+        <br />
+        导演台顶部的<b>「清晰度档位」</b>会一次性写入 SelfLift（满分辨率分块 / token 分块 / 权重缓存 / 级间倍率）、
+        H3 显存优化、显存守卫预留、放大时间分块 —— 套档后再来改这里会覆盖档位取值，两者请只用一个。
       </div>
 
       <div className="space-y-2">

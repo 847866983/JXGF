@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, Loader2, XCircle } from 'lucide-react'
 import { Sidebar } from './components/Sidebar'
+import ErrorBoundary from './components/ErrorBoundary'
 import { useApp } from './store/app'
 import type { Notice } from './store/app'
 import Dashboard from './pages/Dashboard'
@@ -89,18 +90,21 @@ export default function App(): React.JSX.Element {
       <Sidebar />
       <main className="flex-1 overflow-y-auto">
         <div key={location.pathname} className="page-enter h-full">
-          <Routes>
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/environment" element={<Navigate to="/settings" replace />} />
-            <Route path="/assets" element={<Assets />} />
-            {/* 剧本分镜已整合进导演台；旧链接 /storyboard 重定向过去，避免白屏 */}
-            <Route path="/storyboard" element={<Navigate to="/director?tab=storyboard" replace />} />
-            <Route path="/director" element={<Director />} />
-            <Route path="/memory" element={<Memory />} />
-            <Route path="/ai" element={<AiAssistant />} />
-            <Route path="/queue" element={<Queue />} />
-            <Route path="/settings" element={<Settings />} />
-          </Routes>
+          {/* 错误边界放在 key 容器内：切换路由会整块重挂载，页面报错后换页即自动恢复 */}
+          <ErrorBoundary label="当前页面">
+            <Routes>
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/environment" element={<Navigate to="/settings" replace />} />
+              <Route path="/assets" element={<Assets />} />
+              {/* 剧本分镜已整合进导演台；旧链接 /storyboard 重定向过去，避免白屏 */}
+              <Route path="/storyboard" element={<Navigate to="/director?tab=storyboard" replace />} />
+              <Route path="/director" element={<Director />} />
+              <Route path="/memory" element={<Memory />} />
+              <Route path="/ai" element={<AiAssistant />} />
+              <Route path="/queue" element={<Queue />} />
+              <Route path="/settings" element={<Settings />} />
+            </Routes>
+          </ErrorBoundary>
         </div>
       </main>
       <ToastStack />
