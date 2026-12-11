@@ -152,6 +152,10 @@ function registerIpc(): void {
             env: { ELECTRON_RUN_AS_NODE: '1', JXGF_PROJECTS: projectsDir, JXGF_SKILLS: path.join(process.resourcesPath, 'skills') },
             script: mcpScript,
             projectsDir,
+            httpUrl: 'http://127.0.0.1:17890/mcp',
+            httpCommand: process.execPath,
+            httpArgs: [mcpScript],
+            httpEnv: { ELECTRON_RUN_AS_NODE: '1', JXGF_MCP_HTTP: '1', JXGF_MCP_PORT: '17890', JXGF_PROJECTS: projectsDir, JXGF_SKILLS: path.join(process.resourcesPath, 'skills') },
             note: '无需安装 Node：使用软件自带的运行时'
           }
         : {
@@ -160,6 +164,10 @@ function registerIpc(): void {
             env: { JXGF_PROJECTS: projectsDir, JXGF_SKILLS: path.join(app.getAppPath(), 'skills') },
             script: mcpScript,
             projectsDir,
+            httpUrl: 'http://127.0.0.1:17890/mcp',
+            httpCommand: 'node',
+            httpArgs: ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', mcpScript],
+            httpEnv: { JXGF_MCP_HTTP: '1', JXGF_MCP_PORT: '17890', JXGF_PROJECTS: projectsDir, JXGF_SKILLS: path.join(app.getAppPath(), 'skills') },
             note: '开发模式：使用系统 Node 运行 TypeScript 源码'
           }
 

@@ -218,6 +218,22 @@ export function CharacterAssetWizard({ asset, onClose }: { asset: Asset; onClose
     }
   }
 
+  /** 删除整个角色资产卡（含其下所有图片）并关闭工作台 */
+  const deleteWholeAsset = async (): Promise<void> => {
+    const count = (live.images ?? []).length
+    if (!window.confirm(`确定删除整个角色「${live.name}」吗？\n其下 ${count} 张图片会一并从项目和磁盘移除，此操作无法撤销。`)) return
+    try {
+      const files = live.images ?? []
+      await persistProject((draft) => {
+        draft.assets = draft.assets.filter((a) => a.id !== live.id)
+      })
+      for (const f of files) void window.api.mediaDeleteFile(f)
+      onClose()
+    } catch (err) {
+      setError(`删除角色失败：${String((err as Error)?.message ?? err)}`)
+    }
+  }
+
   const toFourView = async (): Promise<void> => {
     if (!selected) return
     await submit(
@@ -282,9 +298,19 @@ export function CharacterAssetWizard({ asset, onClose }: { asset: Asset; onClose
       size="wide"
       onClose={onClose}
       footer={
-        <button className="btn-ghost" onClick={onClose}>
-          关闭
-        </button>
+        <div className="flex items-center justify-between">
+          <button
+            className="btn-ghost text-rose-300 hover:bg-rose-500/10"
+            onClick={() => void deleteWholeAsset()}
+            title="删除整个角色资产卡（含所有图片）"
+          >
+            <Trash2 size={14} />
+            删除整个角色
+          </button>
+          <button className="btn-ghost" onClick={onClose}>
+            关闭
+          </button>
+        </div>
       }
     >
       {/* 宽屏双栏：左=大图+版本，右=提示词+操作 */}

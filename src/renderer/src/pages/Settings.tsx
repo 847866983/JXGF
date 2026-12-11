@@ -44,8 +44,13 @@ export default function Settings(): React.JSX.Element {
     script: string
     projectsDir: string
     note: string
+    httpUrl?: string
+    httpCommand?: string
+    httpArgs?: string[]
+    httpEnv?: Record<string, string>
   } | null>(null)
   const [copied, setCopied] = useState(false)
+  const [copiedHttp, setCopiedHttp] = useState(false)
 
   useEffect(() => {
     void window.api.appInfo().then((info) => setMcp(info.mcp))
@@ -379,9 +384,48 @@ export default function Settings(): React.JSX.Element {
 )}
           </pre>
 
+          {/* 【豆包连接器】HTTP (Streamable HTTP) 模式 */}
+          <div className="mt-4 rounded-lg border border-accent-500/30 bg-accent-500/5 p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <div className="text-xs font-medium text-accent-300">豆包「自定义连接器」接入（HTTP）</div>
+              <button
+                className="btn-ghost"
+                onClick={() => {
+                  const text = mcp.httpUrl || 'http://127.0.0.1:17890/mcp'
+                  void navigator.clipboard.writeText(text).then(() => {
+                    setCopiedHttp(true)
+                    setTimeout(() => setCopiedHttp(false), 2000)
+                  })
+                }}
+              >
+                <Copy size={13} />
+                {copiedHttp ? '已复制' : '复制 URL'}
+              </button>
+            </div>
+            <div className="space-y-1.5 text-[11px] text-slate-400">
+              <div className="flex items-center gap-2">
+                <span className="w-20 shrink-0 text-slate-500">传输类型</span>
+                <span className="text-slate-200">HTTP（Streamable HTTP）</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-20 shrink-0 text-slate-500">服务器 URL</span>
+                <code className="min-w-0 flex-1 truncate rounded bg-ink-950/60 px-2 py-1 text-accent-300">{mcp.httpUrl || 'http://127.0.0.1:17890/mcp'}</code>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-20 shrink-0 text-slate-500">自定义 Header</span>
+                <span className="text-slate-200">无需填写</span>
+              </div>
+            </div>
+            <div className="mt-2 text-[11px] leading-relaxed text-amber-300/90">
+              需先启动 HTTP 服务：双击项目根目录的「启动MCP-HTTP.bat」，或在命令行运行
+              <code className="mx-1 rounded bg-ink-950/60 px-1 py-0.5 text-[10px]">JXGF_MCP_HTTP=1 node out/mcp/server.mjs</code>
+              （打包版用软件自带运行时，bat 已配好）。启动后在豆包「插件·技能·伙伴 → 新建自定义连接器」填上面的 URL 即可。
+            </div>
+          </div>
+
           <div className="text-[11px] text-slate-600">
             提供的工具：list_projects / create_asset / update_asset / create_script / create_episode /
-            create_scene / create_shot / add_shots（批量）/ list_shots / get_shot / update_shot（含 prompt 提示词）/ update_segment（分段参数）/ 记忆库 / H3 技能 等共 23 个。
+            create_scene / create_shot / add_shots（批量）/ list_shots / get_shot / update_shot（含 prompt 提示词）/ update_segment（分段参数）/ 记忆库 / H3 技能 / 剧本剧集分镜删除 等共 26 个。
             详见 docs/MCP接入指南.md。
           </div>
         </div>

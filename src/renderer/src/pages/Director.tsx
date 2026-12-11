@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronRight, Film, ImageIcon, Link2, PenLine, Play, Save, SlidersHorizontal, Sparkles, Wand2 } from 'lucide-react'
-import type { Shot, Template, SegmentSettings, StageSamplerOptionsMap } from '@shared/types'
+import { ChevronDown, ChevronRight, Film, ImageIcon, Link2, PenLine, Play, Plus, Save, SlidersHorizontal, Sparkles, Wand2 } from 'lucide-react'
+import type { Episode, Script, Shot, Template, SegmentSettings, StageSamplerOptionsMap } from '@shared/types'
 import { DESK_PRESETS } from '@shared/node-params'
 import { useApp } from '../store/app'
-import { EmptyState, PageHeader } from '../components/ui'
+import { PageHeader } from '../components/ui'
 import { NoProject } from '../components/NoProject'
 import { ShotStatusBadge } from '../components/badges'
 import { Modal } from '../components/Modal'
@@ -105,6 +105,78 @@ export default function Director(): React.JSX.Element {
       draft.settings.activeEpisodeId = id
     })
   }
+
+  const sortedScripts = [...(project?.scripts ?? [])].sort(byIndex)
+  const activeScriptId =
+    (project?.settings.activeScriptId && sortedScripts.some((s) => s.id === project.settings.activeScriptId)
+      ? project.settings.activeScriptId
+      : sortedScripts[0]?.id) ?? ''
+
+  const openStart = (): void => {
+    setNewScriptName('')
+    setNewEpisodeTitle('')
+    setNewEpisodeScriptId(activeScriptId)
+    setStartOpen(true)
+  }
+
+  /** 新建剧本 + 第一集：从导演台直接开一个可填写的入口 */
+  const createScript = async (): Promise<void> => {
+    const name = newScriptName.trim()
+    if (!name) {
+      pushNotice('warn', '请先填写剧本名称')
+      return
+    }
+    const now = new Date().toISOString()
+    let scriptId = ''
+    let epId = ''
+    await persistProject((draft) => {
+      const index = draft.scripts.length ? Math.max(...draft.scripts.map((s) => s.index)) + 1 : 1
+      const script: Script = { id: crypto.randomUUID(), index, name, createdAt: now }
+      draft.scripts.push(script)
+      scriptId = script.id
+      const episode: Episode = {
+        id: crypto.randomUUID(), scriptId: script.id, index: 1,
+        title: newEpisodeTitle.trim() || '第 1 集', summary: '', status: 'idea'
+      }
+      draft.episodes.push(episode)
+      epId = episode.id
+      draft.settings.activeScriptId = script.id
+      draft.settings.activeEpisodeId = episode.id
+    })
+    episodeInitRef.current = true
+    setEpisodeId(epId)
+    setStartOpen(false)
+    pushNotice('ok', `已创建剧本「${name}」和第一集，可以开始写分镜了`)
+  }
+
+  /** 在已有剧本下新建一集 */
+  const createEpisode = async (): Promise<void> => {
+    if (!newEpisodeScriptId) {
+      pushNotice('warn', '请先选择剧本')
+      return
+    }
+    let epId = ''
+    await persistProject((draft) => {
+      const siblings = draft.episodes.filter((e) => e.scriptId === newEpisodeScriptId)
+      const index = siblings.length ? Math.max(...siblings.map((e) => e.index)) + 1 : 1
+      const episode: Episode = {
+        id: crypto.randomUUID(),
+        scriptId: newEpisodeScriptId,
+        index,
+        title: newEpisodeTitle.trim() || `第 ${index} 集`,
+        summary: '',
+        status: 'idea'
+      }
+      draft.episodes.push(episode)
+      epId = episode.id
+      draft.settings.activeScriptId = newEpisodeScriptId
+      draft.settings.activeEpisodeId = episode.id
+    })
+    episodeInitRef.current = true
+    setEpisodeId(epId)
+    setStartOpen(false)
+    pushNotice('ok', '已新建剧集，可以开始写分镜了')
+  }
   // 采样器/调度器白名单（来自本机 ComfyUI object_info）：生成信息页下拉用；离线时为 null → 手填输入框。
   // ⚠️ hooks 必须放在组件顶部所有提前 return 之前——下面 storyboard/无项目分支会提前 return，
   // 若 hooks 在其后，切 tab 时 hooks 数量前后不一致会直接崩掉整页（"Rendered fewer hooks than expected"）。
@@ -118,6 +190,11 @@ export default function Director(): React.JSX.Element {
       .catch(() => setStageSamplerOptions(null))
   }, [tab])
   const [nodeParamsOpen, setNodeParamsOpen] = useState(false)
+  /** 导演台内「新建剧本 / 新建剧集」窗口（无剧集时也要能直接创建，而不是走进死胡同） */
+  const [startOpen, setStartOpen] = useState(false)
+  const [newScriptName, setNewScriptName] = useState('')
+  const [newEpisodeTitle, setNewEpisodeTitle] = useState('')
+  const [newEpisodeScriptId, setNewEpisodeScriptId] = useState('')
   const [templateId, setTemplateId] = useState('')
   const [selectedShotId, setSelectedShotId] = useState('')
   const [paramsShotId, setParamsShotId] = useState<string | null>(null)
@@ -190,6 +267,81 @@ export default function Director(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [templateId, hwKey])
 
+  /** 新建剧本 / 剧集窗口：所有页签共用，放在 tabBar 里随时可打开 */
+  const startModal = startOpen ? (
+    <Modal
+      title="新建剧本 / 剧集"
+      onClose={() => setStartOpen(false)}
+      footer={
+        <>
+          <button className="btn-ghost" onClick={() => setStartOpen(false)}>取消</button>
+          <button className="btn-primary" onClick={() => void createEpisode()} disabled={!newEpisodeScriptId}>
+            新建剧集
+          </button>
+          <button className="btn-primary" onClick={() => void createScript()} disabled={!newScriptName.trim()}>
+            新建剧本（含第一集）
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-5">
+        <section className="space-y-2">
+          <div className="text-sm font-semibold text-accent-300">① 新建剧本（从零开始，自动带一集）</div>
+          <div className="grid grid-cols-[1fr_200px] gap-2">
+            <div>
+              <label className="label">剧本名称</label>
+              <input
+                className="field"
+                value={newScriptName}
+                onChange={(e) => setNewScriptName(e.target.value)}
+                placeholder="例如：第一季 / 长片正片"
+                onKeyDown={(e) => { if (e.key === 'Enter') void createScript() }}
+              />
+            </div>
+            <div>
+              <label className="label">第一集名称</label>
+              <input
+                className="field"
+                value={newEpisodeTitle}
+                onChange={(e) => setNewEpisodeTitle(e.target.value)}
+                placeholder="第 1 集"
+              />
+            </div>
+          </div>
+          <div className="text-[11px] text-slate-500">新建后会直接选中这一集，回到「分段导演」就能写分镜、接一段。</div>
+        </section>
+
+        {sortedScripts.length > 0 && (
+          <section className="space-y-2 border-t border-white/5 pt-4">
+            <div className="text-sm font-semibold text-accent-300">② 已有剧本 → 新建一集</div>
+            <div className="grid grid-cols-[1fr_200px] gap-2">
+              <div>
+                <label className="label">归属剧本</label>
+                <select
+                  className="field"
+                  value={newEpisodeScriptId}
+                  onChange={(e) => setNewEpisodeScriptId(e.target.value)}
+                >
+                  {sortedScripts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="label">剧集名称</label>
+                <input
+                  className="field"
+                  value={newEpisodeTitle}
+                  onChange={(e) => setNewEpisodeTitle(e.target.value)}
+                  placeholder={`第 ${(project?.episodes.filter((e) => e.scriptId === newEpisodeScriptId).length ?? 0) + 1} 集`}
+                  onKeyDown={(e) => { if (e.key === 'Enter') void createEpisode() }}
+                />
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
+    </Modal>
+  ) : null
+
   const tabBar = (
     <div className="flex items-center gap-2 px-8 pt-4">
       <button className={tab === 'segment' ? 'btn-primary' : 'btn-ghost'} onClick={() => setTab('segment')}>
@@ -200,6 +352,10 @@ export default function Director(): React.JSX.Element {
       </button>
       <button className={tab === 'generation' ? 'btn-primary' : 'btn-ghost'} onClick={() => setTab('generation')}>
         生成信息
+      </button>
+      <button className="btn-ghost" onClick={openStart} title="新建剧本 / 剧集，直接开始写分镜">
+        <Plus size={14} />
+        新建剧本 / 剧集
       </button>
       <button className="btn-ghost" onClick={() => setNodeParamsOpen(true)} title="SLA / 显存 / Sigma / 视频合成 / RTX / LoRA 等底层节点参数">
         节点参数
@@ -226,6 +382,7 @@ export default function Director(): React.JSX.Element {
     return (
       <div>
         {tabBar}
+        {startModal}
         <Storyboard />
       </div>
     )
@@ -245,9 +402,28 @@ export default function Director(): React.JSX.Element {
   if (project.episodes.length === 0) {
     return (
       <div>
+        {tabBar}
+        {startModal}
         <PageHeader title="导演台" desc="分段编排、逐段生成并续接成长视频" />
         <div className="px-8 pb-8">
-          <EmptyState title="还没有剧集" desc="先去「剧本分镜」创建剧集、场次与分镜" />
+          <div className="panel mx-auto max-w-xl p-8 text-center">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-accent-600/15 text-accent-400">
+              <Film size={24} />
+            </div>
+            <div className="text-base font-semibold text-white">还没有剧集</div>
+            <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-slate-400">
+              先在下面新建一个剧本（会自动带一集），或切到「剧本与分镜」页签创建剧本 / 剧集 / 场次 / 分镜。
+            </p>
+            <div className="mt-5 flex items-center justify-center gap-2">
+              <button className="btn-primary" onClick={openStart}>
+                <Plus size={15} />
+                新建剧本 / 剧集
+              </button>
+              <button className="btn-ghost" onClick={() => setTab('storyboard')}>
+                去剧本与分镜
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     )
@@ -884,6 +1060,7 @@ export default function Director(): React.JSX.Element {
     return (
       <div>
         {tabBar}
+        {startModal}
         {nodeParamsModal}
         <PageHeader
           title="生成信息"
@@ -912,6 +1089,7 @@ export default function Director(): React.JSX.Element {
   return (
     <div className="relative">
       {tabBar}
+      {startModal}
       {nodeParamsModal}
       <div className="px-8 pb-8 pt-5">
         {/* notice / error 展示已迁移到全局通知中心（App.tsx ToastStack），这里不再内联渲染 */}

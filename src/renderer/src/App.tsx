@@ -127,7 +127,7 @@ function ToastStack(): React.JSX.Element {
   }
 
   return (
-    <div className="pointer-events-none fixed right-4 top-4 z-50 flex w-[22rem] flex-col gap-2">
+    <div className="pointer-events-none fixed right-4 top-4 z-[200] flex w-[22rem] flex-col gap-2">
       {notices.map((n) => {
         const t = tone(n.type)
         return (

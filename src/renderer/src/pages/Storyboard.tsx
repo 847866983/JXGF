@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus, Pencil } from 'lucide-react'
+import { Plus, Pencil, Trash2 } from 'lucide-react'
 import type { Episode, Scene, Script, Shot } from '@shared/types'
 import { useApp } from '../store/app'
 import { EmptyState, PageHeader } from '../components/ui'
@@ -87,6 +87,48 @@ export default function Storyboard(): React.JSX.Element {
       const script = draft.scripts.find((s) => s.id === id)
       if (script) script.name = next
     })
+  }
+
+  /** 删除剧本（级联其下所有剧集/场次/分镜）；最后一个剧本不允许删除 */
+  const deleteScript = async (id: string): Promise<void> => {
+    const target = project?.scripts.find((s) => s.id === id)
+    if (!target) return
+    if ((project?.scripts.length ?? 0) <= 1) {
+      window.alert('项目至少要保留一个剧本，不能删除最后一个')
+      return
+    }
+    const epCount = project?.episodes.filter((e) => e.scriptId === id).length ?? 0
+    if (!window.confirm(`确定删除剧本「${target.name}」吗？\n其下 ${epCount} 集及所有场次、分镜都会一并删除，此操作无法撤销。`)) return
+    await persistProject((draft) => {
+      const epIds = new Set(draft.episodes.filter((e) => e.scriptId === id).map((e) => e.id))
+      const sceneIds = new Set(draft.scenes.filter((sc) => epIds.has(sc.episodeId)).map((sc) => sc.id))
+      draft.scripts = draft.scripts.filter((s) => s.id !== id)
+      draft.episodes = draft.episodes.filter((e) => e.scriptId !== id)
+      draft.scenes = draft.scenes.filter((sc) => !epIds.has(sc.episodeId))
+      draft.shots = draft.shots.filter((sh) => !sceneIds.has(sh.sceneId))
+      if (draft.settings.activeScriptId === id) draft.settings.activeScriptId = draft.scripts[0]?.id ?? null
+      if (draft.settings.activeEpisodeId && epIds.has(draft.settings.activeEpisodeId)) {
+        draft.settings.activeEpisodeId = draft.episodes[0]?.id ?? null
+      }
+    })
+    resetSelection()
+  }
+
+  /** 删除剧集（级联其下所有场次/分镜） */
+  const deleteEpisode = async (episodeId: string, title: string): Promise<void> => {
+    const ep = project?.episodes.find((e) => e.id === episodeId)
+    if (!ep) return
+    const scCount = project?.scenes.filter((s) => s.episodeId === episodeId).length ?? 0
+    const shotCount = project?.shots.filter((sh) => project.scenes.some((s) => s.id === sh.sceneId && s.episodeId === episodeId)).length ?? 0
+    if (!window.confirm(`确定删除「${title}」吗？\n其下 ${scCount} 场、${shotCount} 个分镜会一并删除，此操作无法撤销。`)) return
+    await persistProject((draft) => {
+      const sceneIds = new Set(draft.scenes.filter((s) => s.episodeId === episodeId).map((s) => s.id))
+      draft.episodes = draft.episodes.filter((e) => e.id !== episodeId)
+      draft.scenes = draft.scenes.filter((s) => s.episodeId !== episodeId)
+      draft.shots = draft.shots.filter((sh) => !sceneIds.has(sh.sceneId))
+      if (draft.settings.activeEpisodeId === episodeId) draft.settings.activeEpisodeId = draft.episodes[0]?.id ?? null
+    })
+    if (selectedEpisodeId === episodeId) resetSelection()
   }
 
   const createEpisode = async (): Promise<void> => {
@@ -253,8 +295,19 @@ export default function Storyboard(): React.JSX.Element {
                         e.stopPropagation()
                         setRenamingScriptId(s.id)
                       }}
+                      title="重命名剧本"
                     >
                       <Pencil size={12} />
+                    </button>
+                    <button
+                      className="text-slate-500 opacity-0 transition-opacity hover:text-red-400 group-hover:opacity-100"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void deleteScript(s.id)
+                      }}
+                      title="删除剧本（含其下剧集/场次/分镜）"
+                    >
+                      <Trash2 size={12} />
                     </button>
                   </div>
                 )
@@ -328,6 +381,16 @@ export default function Storyboard(): React.JSX.Element {
                           title="新建场次"
                         >
                           +场次
+                        </button>
+                        <button
+                          className="shrink-0 rounded px-1 py-0.5 text-slate-500 hover:bg-white/[0.06] hover:text-red-400"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void deleteEpisode(ep.id, ep.title)
+                          }}
+                          title="删除剧集（含其下场次/分镜）"
+                        >
+                          <Trash2 size={12} />
                         </button>
                       </div>
 

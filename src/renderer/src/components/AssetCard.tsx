@@ -1,4 +1,4 @@
-import { Pencil } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
 import type { Asset } from '@shared/types'
 import { KindBadge } from './badges'
 import { MediaImage } from './MediaImage'
@@ -6,12 +6,15 @@ import { MediaImage } from './MediaImage'
 export function AssetCard({
   asset,
   onClick,
-  onEdit
+  onEdit,
+  onDelete
 }: {
   asset: Asset
   onClick: () => void
   /** 提供时在右上角显示「编辑」按钮（角色卡片点开是大图工作台，编辑走这里） */
   onEdit?: () => void
+  /** 提供时在右上角显示「删除整张资产卡」按钮（会连同其下所有图片一起删） */
+  onDelete?: () => void
 }): React.JSX.Element {
   const initial = (asset.name || '?').trim().charAt(0).toUpperCase() || '?'
   const versionCount = (asset.images ?? []).length
@@ -35,6 +38,26 @@ export function AssetCard({
         {versionCount > 0 && (
           <span className="absolute bottom-2 right-2 rounded bg-black/60 px-1.5 py-0.5 text-[11px] text-slate-200">
             {versionCount} 版
+          </span>
+        )}
+        {onDelete && (
+          <span
+            role="button"
+            tabIndex={0}
+            title="删除整张资产卡（含其下所有图片）"
+            className="absolute right-10 top-2 hidden h-6 w-6 items-center justify-center rounded bg-black/65 text-slate-200 hover:bg-rose-600 hover:text-white group-hover:flex"
+            onClick={(e) => {
+              e.stopPropagation()
+              onDelete()
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.stopPropagation()
+                onDelete()
+              }
+            }}
+          >
+            <Trash2 size={12} />
           </span>
         )}
         {onEdit && (

@@ -170,6 +170,8 @@ export default function Assets(): React.JSX.Element {
   }
 
   const handleDelete = async (asset: Asset): Promise<void> => {
+    const count = (asset.images ?? []).length
+    if (!window.confirm(`确定删除整个「${asset.name}」角色卡吗？\n其下 ${count} 张图片会一并从项目和磁盘移除，此操作无法撤销。`)) return
     const files = asset.images
     await persistProject((draft) => {
       draft.assets = draft.assets.filter((a) => a.id !== asset.id)
@@ -278,6 +280,8 @@ export default function Assets(): React.JSX.Element {
                 key={asset.id}
                 asset={asset}
                 onClick={() => openAsset(asset)}
+                onEdit={() => openEdit(asset)}
+                onDelete={() => void handleDelete(asset)}
               />
             ))}
           </div>

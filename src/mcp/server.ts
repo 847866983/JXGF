@@ -1,14 +1,19 @@
 #!/usr/bin/env node
 /**
- * 镜序工坊 MCP 服务器（stdio 模式）。
+ * 镜序工坊 MCP 服务器（stdio + Streamable HTTP 双模式）。
  * 让 AI 助手（豆包 / DeepSeek Harness / Claude 等）直接操作本软件的
  * 剧本分镜与资产管理，工具见下方 TOOLS。
  *
- * 运行：node src/mcp/server.mjs   （或在 MCP 客户端里配置此命令）
+ * 运行：
+ *   - stdio（默认）：node src/mcp/server.mjs
+ *   - HTTP（豆包连接器）：JXGF_MCP_HTTP=1 node src/mcp/server.mjs
+ *     监听 127.0.0.1:<JXGF_MCP_PORT 或 17890>/mcp，豆包「新建自定义连接器」选 HTTP 填此 URL。
  * 项目目录：优先环境变量 JXGF_PROJECTS，否则自动探测 %APPDATA%\{镜序工坊,frameforge,FrameForge}\projects
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import http from 'node:http'
 import { z } from 'zod'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -298,6 +303,94 @@ server.tool(
   }
 )
 
+// ---------- 删除（级联：剧本→集→场→分镜）----------
+
+server.tool(
+  'delete_shot',
+  '删除一个分镜（镜头）。只删这一个分镜，不影响其它分镜。',
+  { projectId: z.string(), shotId: z.string() },
+  async ({ projectId, shotId }) => {
+    const deleted = await withProject(projectId, (p) => {
+      const i = p.shots.findIndex((x) => x.id === shotId)
+      if (i < 0) throw new Error(`找不到分镜 ${shotId}`)
+      p.shots.splice(i, 1)
+      return true
+    })
+    return ok({ deleted, shotId })
+  }
+)
+
+server.tool(
+  'delete_scene',
+  '删除一场戏（含其下所有分镜），级联删除。',
+  { projectId: z.string(), sceneId: z.string() },
+  async ({ projectId, sceneId }) => {
+    const result = await withProject(projectId, (p) => {
+      const i = p.scenes.findIndex((x) => x.id === sceneId)
+      if (i < 0) throw new Error(`找不到场次 ${sceneId}`)
+      p.scenes.splice(i, 1)
+      const shotIds = p.shots.filter((s) => s.sceneId === sceneId).map((s) => s.id)
+      p.shots = p.shots.filter((s) => s.sceneId !== sceneId)
+      return { deletedShots: shotIds.length }
+    })
+    return ok({ deleted: true, sceneId, ...result })
+  }
+)
+
+server.tool(
+  'delete_episode',
+  '删除一集（含其下所有场次与分镜），级联删除；若它是当前选中集会改选其它集。',
+  { projectId: z.string(), episodeId: z.string() },
+  async ({ projectId, episodeId }) => {
+    const result = await withProject(projectId, (p) => {
+      const ep = p.episodes.find((x) => x.id === episodeId)
+      if (!ep) throw new Error(`找不到剧集 ${episodeId}`)
+      const sceneIds = new Set(p.scenes.filter((s) => s.episodeId === episodeId).map((s) => s.id))
+      const deletedScenes = sceneIds.size
+      const deletedShots = p.shots.filter((s) => sceneIds.has(s.sceneId)).length
+      p.episodes = p.episodes.filter((x) => x.id !== episodeId)
+      p.scenes = p.scenes.filter((s) => s.episodeId !== episodeId)
+      p.shots = p.shots.filter((s) => !sceneIds.has(s.sceneId))
+      if (p.settings.activeEpisodeId === episodeId) {
+        p.settings.activeEpisodeId = p.episodes[0]?.id ?? null
+      }
+      return { deletedScenes, deletedShots }
+    })
+    return ok({ deleted: true, episodeId, ...result })
+  }
+)
+
+server.tool(
+  'delete_script',
+  '删除一个剧本（含其下所有集/场/分镜），级联删除；若它是当前剧集会改选其它剧本。删除最后一个剧本时不允许。',
+  { projectId: z.string(), scriptId: z.string() },
+  async ({ projectId, scriptId }) => {
+    const result = await withProject(projectId, (p) => {
+      if (!p.scripts.some((x) => x.id === scriptId)) throw new Error(`找不到剧本 ${scriptId}`)
+      if (p.scripts.length <= 1) throw new Error('项目至少保留一个剧本，不能删除最后一个')
+      const epIds = new Set(p.episodes.filter((e) => e.scriptId === scriptId).map((e) => e.id))
+      const sceneIds = new Set(p.scenes.filter((s) => epIds.has(s.episodeId)).map((s) => s.id))
+      const deleted = {
+        episodes: epIds.size,
+        scenes: sceneIds.size,
+        shots: p.shots.filter((s) => sceneIds.has(s.sceneId)).length
+      }
+      p.scripts = p.scripts.filter((s) => s.id !== scriptId)
+      p.episodes = p.episodes.filter((e) => e.scriptId !== scriptId)
+      p.scenes = p.scenes.filter((s) => !epIds.has(s.episodeId))
+      p.shots = p.shots.filter((s) => !sceneIds.has(s.sceneId))
+      if (p.settings.activeScriptId === scriptId) {
+        p.settings.activeScriptId = p.scripts[0]?.id ?? null
+      }
+      if (p.settings.activeEpisodeId && epIds.has(p.settings.activeEpisodeId)) {
+        p.settings.activeEpisodeId = p.episodes[0]?.id ?? null
+      }
+      return deleted
+    })
+    return ok({ deleted: true, scriptId, ...result })
+  }
+)
+
 server.tool(
   'list_shots',
   '列出分镜（可按场次过滤），返回标题/描述/台词/状态',
@@ -517,10 +610,40 @@ server.tool(
 // ---------- 启动 ----------
 
 async function main(): Promise<void> {
+  if (process.env.JXGF_MCP_HTTP === '1') {
+    // 【豆包连接器】Streamable HTTP（stateful session）：豆包填 http://127.0.0.1:<port>/mcp 即可
+    const port = Number(process.env.JXGF_MCP_PORT || 17890)
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => crypto.randomUUID() })
+    await server.connect(transport)
+    const httpServer = http.createServer(async (req, res) => {
+      const url = new URL(req.url || '/', `http://127.0.0.1:${port}`)
+      if (url.pathname === '/health') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, service: 'jingxu-mcp', tools: 'ready' }))
+        return
+      }
+      if (url.pathname !== '/mcp') {
+        res.writeHead(404).end()
+        return
+      }
+      try {
+        await transport.handleRequest(req, res)
+      } catch (err) {
+        console.error('[jingxu-mcp] http error:', err)
+        if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: String((err as Error)?.message ?? err) }))
+      }
+    })
+    httpServer.listen(port, '127.0.0.1', () => {
+      console.error(`[jingxu-mcp] HTTP ready at http://127.0.0.1:${port}/mcp (health: /health)`)
+      console.error(`[jingxu-mcp] projectsDir=${projectsDir}`)
+    })
+    return
+  }
   const transport = new StdioServerTransport()
   await server.connect(transport)
   // 注意：stdio 模式下 stdout 属于协议通道，日志必须走 stderr
-  console.error(`[jingxu-mcp] ready. projectsDir=${projectsDir}`)
+  console.error(`[jingxu-mcp] ready (stdio). projectsDir=${projectsDir}`)
 }
 
 main().catch((err) => {

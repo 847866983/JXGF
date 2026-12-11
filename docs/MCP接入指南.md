@@ -58,7 +58,50 @@ MCP 服务器按以下顺序自动探测项目目录：
 
 **豆包 / 其他客户端**：在其「MCP 服务器」设置里添加一个 **stdio 类型**的服务器，填入上面三个字段（command / args / env）即可。
 
-## 提供的工具（20 个）
+## 豆包「自定义连接器」接入（HTTP 方式，推荐）
+
+豆包工作端的「新建自定义连接器」需要 **HTTP 类型**（服务器 URL），不直接吃 stdio JSON。软件已内置
+**Streamable HTTP** 模式，按下面两步接：
+
+### 1. 启动 HTTP 服务（一次性，保持运行）
+
+双击项目根目录的 **`启动MCP-HTTP.bat`**，看到下面这行即成功：
+
+```
+[jingxu-mcp] HTTP ready at http://127.0.0.1:17890/mcp (health: /health)
+```
+
+> 这个窗口要保持打开——关掉窗口 = MCP 服务停止。
+> 默认端口 17890，如需改动，在 bat 里改 `JXGF_MCP_PORT` 并同步改连接器 URL。
+
+### 2. 豆包里填连接器
+
+豆包工作端 → 左侧「插件·技能·伙伴」→ 右上角「管理」→「新建自定义连接器」：
+
+| 字段 | 填写 |
+|---|---|
+| 服务器名称 | `jingxu-studio`（任意） |
+| 传输类型 | **HTTP**（Streamable HTTP） |
+| 服务器 URL | `http://127.0.0.1:17890/mcp` |
+| 自定义 Headers | **无需填写** |
+
+保存后连接器出现在列表里即可用。软件设置页「MCP 接入」区块也显示了这些字段，并有「复制 URL」按钮。
+
+> 自定义连接器**仅限本机使用**（豆包客户端在同一台电脑上运行），云端/手机端不会同步——本项目数据也在本机，正合适。
+> 若连接失败：先确认 bat 窗口还开着、浏览器访问 `http://127.0.0.1:17890/health` 返回 `{"ok":true,...}`。
+
+### 手动命令行启动（不用 bat）
+
+```bash
+# 开发版
+JXGF_MCP_HTTP=1 JXGF_MCP_PORT=17890 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON out/mcp/server.mjs
+
+# 打包版（无需 Node，用软件自带运行时）
+set ELECTRON_RUN_AS_NODE=1
+"镜序工坊.exe" "resources\mcp\server.mjs"
+```
+
+## 提供的工具（26 个）
 
 | 分类 | 工具 | 说明 |
 |---|---|---|
@@ -72,6 +115,10 @@ MCP 服务器按以下顺序自动探测项目目录：
 | 剧本 | `create_episode` | 新建一集 |
 | 剧本 | `create_scene` | 新建一场戏 |
 | 分镜 | `create_shot` | 新建单个分镜 |
+| **删除** | `delete_shot` | 删除单个分镜 |
+| **删除** | `delete_scene` | 删除场次（级联其下分镜）|
+| **删除** | `delete_episode` | 删除剧集（级联其下场次/分镜；修正当前选中集）|
+| **删除** | `delete_script` | 删除剧本（级联其下集/场/分镜；至少保留一个剧本）|
 | 分镜 | `add_shots` | **批量**新建分镜（推荐，一次提交整张分镜表）|
 | 分镜 | `list_shots` | 列出分镜（可过滤场次）|
 | 分镜 | `update_shot` | 修改分镜（标题/描述/台词/运镜/时长/角色/资产）|

@@ -130,7 +130,9 @@
   }
 }
 .page-enter {
-  animation: fadeSlide 150ms ease-out both;
+  /* 不能用 both/forwards：动画结束后会留下 transform，
+     使页面成为 position:fixed 的包含块，导致弹窗/浮层定位错乱。 */
+  animation: fadeSlide 150ms ease-out backwards;
 }
 
 @keyframes toastIn {
