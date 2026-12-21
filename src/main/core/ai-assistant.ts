@@ -71,7 +71,10 @@ const TOOLS: ToolDef[] = [
     function: {
       name: 'read_memory',
       description: '读取项目记忆（世界观/角色/风格/连续性/决策日志）。开工前必读。',
-      parameters: strObj({ key: { type: 'string', enum: ['world', 'characters', 'style', 'continuity', 'decisions'] } }, ['key'])
+      parameters: strObj(
+        { key: { type: 'string', enum: ['world', 'characters', 'style', 'continuity', 'decisions'] } },
+        ['key']
+      )
     }
   },
   {
@@ -79,7 +82,10 @@ const TOOLS: ToolDef[] = [
     function: {
       name: 'write_memory',
       description: '覆盖写入某类项目记忆（世界观/角色/风格/连续性）。',
-      parameters: strObj({ key: { type: 'string', enum: ['world', 'characters', 'style', 'continuity'] }, content: { type: 'string' } }, ['key', 'content'])
+      parameters: strObj(
+        { key: { type: 'string', enum: ['world', 'characters', 'style', 'continuity'] }, content: { type: 'string' } },
+        ['key', 'content']
+      )
     }
   },
   {
@@ -184,7 +190,8 @@ const TOOLS: ToolDef[] = [
     type: 'function',
     function: {
       name: 'read_skill_reference',
-      description: '读取一条 H3 技能参考规则全文（如 h3-format、h3-lexicon-cleanup、camera-movement、spatial-anchor-and-hold 等）。',
+      description:
+        '读取一条 H3 技能参考规则全文（如 h3-format、h3-lexicon-cleanup、camera-movement、spatial-anchor-and-hold 等）。',
       parameters: strObj({ name: { type: 'string' } }, ['name'])
     }
   },
@@ -250,7 +257,9 @@ export class AiAssistant {
       '回答用简体中文，简洁、可执行。不要臆造项目里不存在的 id；不确定就读。',
       ''
     ].join('\n')
-    const body = skill ? `\n--- H3 技能规则开始 ---\n${skill.slice(0, 16000)}\n--- H3 技能规则结束 ---` : '\n（未找到内置 H3 规则文件，请按通用 H3 规范工作）'
+    const body = skill
+      ? `\n--- H3 技能规则开始 ---\n${skill.slice(0, 16000)}\n--- H3 技能规则结束 ---`
+      : '\n（未找到内置 H3 规则文件，请按通用 H3 规范工作）'
     const refsLine = refNames ? `\n\n可读取的参考规则：${refNames}` : ''
     return head + body + refsLine
   }
@@ -295,7 +304,9 @@ export class AiAssistant {
   }
 
   /** 测试接口连通性：发一条最小请求（不带 tools），返回耗时与模型回显 */
-  async testProvider(provider: AiProvider): Promise<{ ok: boolean; message: string; url?: string; latencyMs?: number; reply?: string }> {
+  async testProvider(
+    provider: AiProvider
+  ): Promise<{ ok: boolean; message: string; url?: string; latencyMs?: number; reply?: string }> {
     const started = Date.now()
     let url = ''
     try {
@@ -355,7 +366,10 @@ export class AiAssistant {
   async listModels(provider: AiProvider): Promise<{ ok: boolean; models: string[]; message?: string }> {
     try {
       if (!provider.baseUrl) return { ok: false, models: [], message: '请先填写接口地址' }
-      const base = provider.baseUrl.trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '')
+      const base = provider.baseUrl
+        .trim()
+        .replace(/\/+$/, '')
+        .replace(/\/chat\/completions$/i, '')
       const url = `${base}/models`
       const headers: Record<string, string> = {}
       if (provider.apiKey) headers.Authorization = `Bearer ${provider.apiKey}`
@@ -497,7 +511,10 @@ export class AiAssistant {
     const msg = data.choices?.[0]?.message
     let content = String(msg?.content ?? msg?.reasoning_content ?? '').trim()
     // 去掉可能的 markdown 代码块围栏
-    content = content.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim()
+    content = content
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/```\s*$/, '')
+      .trim()
     // 截取第一个 [ 到最后一个 ]，容忍前后啰嗦
     const start = content.indexOf('[')
     const end = content.lastIndexOf(']')
@@ -557,7 +574,9 @@ export class AiAssistant {
         return { ok: true }
       case 'list_assets': {
         const kind = args.kind ? String(args.kind) : ''
-        return project.assets.filter((a) => !kind || a.kind === kind).map((a) => ({ id: a.id, kind: a.kind, name: a.name, cover: Boolean(a.coverFile) }))
+        return project.assets
+          .filter((a) => !kind || a.kind === kind)
+          .map((a) => ({ id: a.id, kind: a.kind, name: a.name, cover: Boolean(a.coverFile) }))
       }
       case 'create_asset': {
         const asset = {
@@ -596,7 +615,14 @@ export class AiAssistant {
         const sid = args.sceneId ? String(args.sceneId) : ''
         return project.shots
           .filter((s) => !sid || s.sceneId === sid)
-          .map((s) => ({ id: s.id, sceneId: s.sceneId, index: s.index, title: s.title, prompt: s.prompt, status: s.status }))
+          .map((s) => ({
+            id: s.id,
+            sceneId: s.sceneId,
+            index: s.index,
+            title: s.title,
+            prompt: s.prompt,
+            status: s.status
+          }))
       }
       case 'add_shots': {
         const sceneId = String(args.sceneId)
@@ -644,7 +670,10 @@ export class AiAssistant {
         return refs.map((r) => r.name)
       }
       case 'read_skill_reference':
-        return { name: args.name, content: (await readSkillRef(this.skillsRoot, String(args.name ?? ''))) || '（未找到该规则）' }
+        return {
+          name: args.name,
+          content: (await readSkillRef(this.skillsRoot, String(args.name ?? ''))) || '（未找到该规则）'
+        }
       case 'lint_h3_prompt':
         return { output: await this.runLint(String(args.text ?? ''), Number(args.duration ?? 0)) }
       default:
@@ -687,7 +716,12 @@ export class AiAssistant {
 
   private async writeMem(key: string, content: string): Promise<void> {
     const dir = this.store.memoryDir()
-    const fileMap: Record<string, string> = { world: 'world.md', characters: 'characters.md', style: 'style.md', continuity: 'continuity.md' }
+    const fileMap: Record<string, string> = {
+      world: 'world.md',
+      characters: 'characters.md',
+      style: 'style.md',
+      continuity: 'continuity.md'
+    }
     const f = fileMap[key]
     if (!f) throw new Error(`未知或不可覆盖的记忆类别 ${key}`)
     await fsp.mkdir(dir, { recursive: true })

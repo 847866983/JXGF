@@ -44,6 +44,12 @@ jobs:
       - name: 类型检查（主进程 + 渲染层）
         run: pnpm run typecheck
 
+      - name: ESLint
+        run: pnpm run lint
+
+      - name: Prettier 格式检查
+        run: pnpm run format:check
+
       - name: 核心逻辑自检
         run: pnpm test
 

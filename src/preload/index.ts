@@ -8,7 +8,7 @@ import type {
   Project,
   ComfySettings,
   StageSamplerOptionsMap,
-  UpdateInfo,
+  UpdateInfo
 } from '../shared/types'
 
 const api = {
@@ -45,20 +45,24 @@ const api = {
   projectCreate: (name: string): Promise<Project> => ipcRenderer.invoke(CH.projectCreate, name),
   projectSave: (project: Project): Promise<Project> => ipcRenderer.invoke(CH.projectSave, project),
   projectGetCurrent: (): Promise<Project | null> => ipcRenderer.invoke(CH.projectGetCurrent),
-  projectExport: (id: string): Promise<{ cancelled?: boolean; ok?: boolean; outPath?: string; mediaCount?: number; totalBytes?: number }> =>
+  projectExport: (
+    id: string
+  ): Promise<{ cancelled?: boolean; ok?: boolean; outPath?: string; mediaCount?: number; totalBytes?: number }> =>
     ipcRenderer.invoke(CH.projectExport, { id }),
   projectImport: (): Promise<{ cancelled?: boolean; ok?: boolean; project?: unknown; mediaCount?: number }> =>
     ipcRenderer.invoke(CH.projectImport),
   projectImportTemplate: (payload: { name: string; kind?: 'image' | 'video'; apiJson: unknown }) =>
     ipcRenderer.invoke(CH.projectImportTemplate, payload),
-  projectRename: (id: string, name: string): Promise<Project> =>
-    ipcRenderer.invoke(CH.projectRename, { id, name }),
-  projectDelete: (
-    id: string
-  ): Promise<{ ok?: boolean; active?: number; cancelled?: number; removed?: number }> =>
+  projectRename: (id: string, name: string): Promise<Project> => ipcRenderer.invoke(CH.projectRename, { id, name }),
+  projectDelete: (id: string): Promise<{ ok?: boolean; active?: number; cancelled?: number; removed?: number }> =>
     ipcRenderer.invoke(CH.projectDelete, { id }),
   projectDuplicate: (id: string, name?: string): Promise<Project> =>
     ipcRenderer.invoke(CH.projectDuplicate, { id, name }),
+  projectTrashList: (): Promise<import('../shared/types').ProjectTrashItem[]> =>
+    ipcRenderer.invoke(CH.projectTrashList),
+  projectTrashRestore: (trashId: string): Promise<import('../shared/types').ProjectTrashItem> =>
+    ipcRenderer.invoke(CH.projectTrashRestore, trashId),
+  projectTrashPurge: (trashId: string): Promise<{ ok: boolean }> => ipcRenderer.invoke(CH.projectTrashPurge, trashId),
 
   memoryList: (): Promise<import('../shared/memory').MemoryEntry[]> => ipcRenderer.invoke(CH.memoryList),
   memoryRead: (key: string): Promise<string> => ipcRenderer.invoke(CH.memoryRead, key),
@@ -71,10 +75,20 @@ const api = {
   aiChat: (payload: {
     messages: { role: 'user' | 'assistant'; content: string }[]
   }): Promise<{ content: string; changed: boolean }> => ipcRenderer.invoke(CH.aiChat, payload),
-  aiExtractCharacters: (payload: { text: string }): Promise<{
-    name: string; alias: string; description: string; prompt: string; tags: string[]
-  }[]> => ipcRenderer.invoke(CH.aiExtractCharacters, payload),
-  aiTest: (providerId?: string): Promise<{ ok: boolean; message: string; url?: string; latencyMs?: number; reply?: string }> =>
+  aiExtractCharacters: (payload: {
+    text: string
+  }): Promise<
+    {
+      name: string
+      alias: string
+      description: string
+      prompt: string
+      tags: string[]
+    }[]
+  > => ipcRenderer.invoke(CH.aiExtractCharacters, payload),
+  aiTest: (
+    providerId?: string
+  ): Promise<{ ok: boolean; message: string; url?: string; latencyMs?: number; reply?: string }> =>
     ipcRenderer.invoke(CH.aiTest, providerId),
   aiListModels: (providerId?: string): Promise<{ ok: boolean; models: string[]; message?: string }> =>
     ipcRenderer.invoke(CH.aiListModels, providerId),
@@ -82,12 +96,16 @@ const api = {
   aiCancel: (): Promise<boolean> => ipcRenderer.invoke(CH.aiCancel),
 
   mediaDataUrl: (p: string): Promise<string | null> => ipcRenderer.invoke(CH.mediaDataUrl, p),
-  filmExport: (source: string, suggestedName: string): Promise<{ cancelled?: boolean; ok?: boolean; outPath?: string; error?: string }> =>
+  filmExport: (
+    source: string,
+    suggestedName: string
+  ): Promise<{ cancelled?: boolean; ok?: boolean; outPath?: string; error?: string }> =>
     ipcRenderer.invoke(CH.filmExport, { source, suggestedName }),
   mediaDeleteFile: (p: string): Promise<{ deleted: boolean; reason?: string }> =>
     ipcRenderer.invoke(CH.mediaDeleteFile, p),
-  mediaCleanupOrphans: (): Promise<{ removed: number; error?: string }> =>
-    ipcRenderer.invoke(CH.mediaCleanupOrphans),
+  mediaCleanupOrphans: (): Promise<{ removed: number; error?: string }> => ipcRenderer.invoke(CH.mediaCleanupOrphans),
+  mediaImportImages: (): Promise<{ cancelled?: boolean; files: { file: string; name: string }[] }> =>
+    ipcRenderer.invoke(CH.mediaImportImages),
 
   jobGenerate: (params: JobParams) => ipcRenderer.invoke(CH.jobGenerate, params),
   jobList: () => ipcRenderer.invoke(CH.jobList),
@@ -108,7 +126,10 @@ const api = {
     ipcRenderer.invoke(CH.cglideExportWholeFilm, { name }),
   cglideJoinWaveform: (video: string, bins?: number): Promise<{ bins?: number[]; duration?: number; error?: string }> =>
     ipcRenderer.invoke(CH.cglideJoinWaveform, { video, bins }),
-  h3ChainCont: (name: string, shot: string): Promise<{ cont_path?: string; cid?: string; take?: number; error?: string }> =>
+  h3ChainCont: (
+    name: string,
+    shot: string
+  ): Promise<{ cont_path?: string; cid?: string; take?: number; error?: string }> =>
     ipcRenderer.invoke(CH.h3ChainCont, { name, shot }),
 
   openPath: (p: string) => ipcRenderer.invoke(CH.shellOpenPath, p),

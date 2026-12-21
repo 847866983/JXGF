@@ -44,7 +44,9 @@ export function NodeCatalogPanel(): React.JSX.Element {
       </div>
       <div className="mb-4 text-xs text-slate-500">
         节点包共 9 大功能域、约 100 个节点。下面标注每一项在镜序工坊里的覆盖方式：
-        <span className="mx-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1 text-emerald-300">软件内可调</span>
+        <span className="mx-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1 text-emerald-300">
+          软件内可调
+        </span>
         <span className="mx-1 rounded border border-slate-500/30 bg-white/[0.03] px-1 text-slate-400">后端自动</span>
         <span className="mx-1 rounded border border-sky-500/30 bg-sky-500/10 px-1 text-sky-300">导入模板</span>
         —— 推理计算留在 ComfyUI 后端，软件负责参数编排与界面。
@@ -56,7 +58,11 @@ export function NodeCatalogPanel(): React.JSX.Element {
           return (
             <section key={d.id} className="rounded-lg border border-white/[0.06] bg-white/[0.02]">
               <button className="flex w-full items-center gap-2 px-3 py-2 text-left" onClick={() => toggle(d.id)}>
-                {isOpen ? <ChevronDown size={13} className="text-slate-500" /> : <ChevronRight size={13} className="text-slate-500" />}
+                {isOpen ? (
+                  <ChevronDown size={13} className="text-slate-500" />
+                ) : (
+                  <ChevronRight size={13} className="text-slate-500" />
+                )}
                 <span>{DOMAIN_ICON[d.icon as keyof typeof DOMAIN_ICON] ?? '•'}</span>
                 <span className="text-xs font-medium text-slate-200">{d.label}</span>
                 <span className="ml-auto text-[11px] text-slate-500">{d.items.length} 项</span>
@@ -67,8 +73,16 @@ export function NodeCatalogPanel(): React.JSX.Element {
                   <div className="space-y-1.5">
                     {d.items.map((it) => (
                       <div key={it.node} className="flex items-start gap-2 text-[11px]">
-                        <span className={`mt-0.5 shrink-0 rounded border px-1.5 py-0.5 text-[11px] ${STATUS_STYLE[it.status]}`}>
-                          {it.status === 'ui' ? <CircleCheck size={9} className="mr-0.5 inline" /> : it.status === 'backend' ? <Cpu size={9} className="mr-0.5 inline" /> : <FileUp size={9} className="mr-0.5 inline" />}
+                        <span
+                          className={`mt-0.5 shrink-0 rounded border px-1.5 py-0.5 text-[11px] ${STATUS_STYLE[it.status]}`}
+                        >
+                          {it.status === 'ui' ? (
+                            <CircleCheck size={9} className="mr-0.5 inline" />
+                          ) : it.status === 'backend' ? (
+                            <Cpu size={9} className="mr-0.5 inline" />
+                          ) : (
+                            <FileUp size={9} className="mr-0.5 inline" />
+                          )}
                           {STATUS_LABEL[it.status]}
                         </span>
                         <div className="min-w-0 flex-1">
@@ -76,7 +90,9 @@ export function NodeCatalogPanel(): React.JSX.Element {
                             {it.label}
                             <span className="ml-1.5 font-mono text-[11px] text-slate-600">{it.node}</span>
                           </div>
-                          <div className="text-[11px] text-slate-500">{it.desc} · <span className="text-accent-400/70">{it.where}</span></div>
+                          <div className="text-[11px] text-slate-500">
+                            {it.desc} · <span className="text-accent-400/70">{it.where}</span>
+                          </div>
                         </div>
                       </div>
                     ))}

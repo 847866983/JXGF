@@ -121,9 +121,7 @@ export function ScriptImportDialog({
       size="xl"
       footer={
         <>
-          {rows.length > 0 && (
-            <span className="mr-auto text-[11px] text-slate-500">已选 {pickedCount} 个角色</span>
-          )}
+          {rows.length > 0 && <span className="mr-auto text-[11px] text-slate-500">已选 {pickedCount} 个角色</span>}
           <button className="btn-ghost" onClick={onClose}>
             取消
           </button>
@@ -139,8 +137,8 @@ export function ScriptImportDialog({
       <div className="space-y-4">
         {/* 步骤说明 */}
         <div className="flex items-center gap-2 rounded-lg bg-accent-600/10 px-3 py-2 text-[11px] text-accent-200/90">
-          <Sparkles size={13} className="shrink-0" />
-          ① 放入剧本文本 → ② AI 提取角色 → ③ 勾选确认 → 创建成角色资产。生成图后，在提示词里写角色名即可绑定参考图。
+          <Sparkles size={13} className="shrink-0" />① 放入剧本文本 → ② AI 提取角色 → ③ 勾选确认 →
+          创建成角色资产。生成图后，在提示词里写角色名即可绑定参考图。
         </div>
 
         {/* 剧本文本输入 */}
@@ -183,9 +181,7 @@ export function ScriptImportDialog({
           </div>
         </div>
 
-        {error && (
-          <div className="rounded-lg bg-rose-500/10 px-3 py-2 text-[11px] text-rose-300">{error}</div>
-        )}
+        {error && <div className="rounded-lg bg-rose-500/10 px-3 py-2 text-[11px] text-rose-300">{error}</div>}
 
         {/* 角色清单（可编辑） */}
         {rows.length > 0 && (

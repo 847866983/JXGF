@@ -63,7 +63,8 @@ export function buildChatUrl(baseUrl: string): string {
   return `${raw}/chat/completions`
 }
 
-export function normalizeAiConfig(raw: unknown): AiConfig {  const base = defaultAiConfig()
+export function normalizeAiConfig(raw: unknown): AiConfig {
+  const base = defaultAiConfig()
   const obj = (raw ?? {}) as Partial<AiConfig>
   const providers = Array.isArray(obj.providers) && obj.providers.length > 0 ? obj.providers : base.providers
   const mapped: AiProvider[] = providers.map((p, i) => ({

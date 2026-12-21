@@ -105,11 +105,7 @@ export const STAGE_RES = {
   third: /三采|final|_N471|3rd/i
 } as const
 
-export function pickFinalMedia(
-  files: MediaFile[],
-  kind: 'image' | 'video',
-  stages?: StagePick
-): MediaFile[] {
+export function pickFinalMedia(files: MediaFile[], kind: 'image' | 'video', stages?: StagePick): MediaFile[] {
   const all = files.filter((f) => f && typeof f.filename === 'string')
   if (all.length === 0) return []
   if (kind !== 'video') return all.slice(-1)

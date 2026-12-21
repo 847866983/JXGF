@@ -121,7 +121,9 @@ function normalizeQwenEditPrompt(prompt: string): { prompt: string; extraNegativ
   if (!text) return { prompt: text, extraNegative: '' }
 
   // 匹配「去掉/删除/移除/脱掉/卸掉 + 宾语（可选修饰）」
-  const m = text.match(/^(?:请?|帮我)?(?:去掉|删除|移除|去除|脱掉|脱下|卸掉|拿掉|清除)(?:掉|了)?\s*([\u4e00-\u9fa5A-Za-z0-9]{1,20})$/)
+  const m = text.match(
+    /^(?:请?|帮我)?(?:去掉|删除|移除|去除|脱掉|脱下|卸掉|拿掉|清除)(?:掉|了)?\s*([\u4e00-\u9fa5A-Za-z0-9]{1,20})$/
+  )
   if (!m) return { prompt: text, extraNegative: '' }
 
   const object = m[1]
@@ -429,12 +431,7 @@ function writeRackSlots(
  * h3_data.slots 结构：{ first:{}, last:{}, images:[{},{},...], videos:[...], audios:[...] }
  * 模板里 images/videos/audios 是预置的占位数组（长度固定），必须按索引填 file。
  */
-function writeCastSlots(
-  h3: H3Data,
-  kind: 'images' | 'videos' | 'audios',
-  files: string[],
-  aliases?: string[]
-): void {
+function writeCastSlots(h3: H3Data, kind: 'images' | 'videos' | 'audios', files: string[], aliases?: string[]): void {
   const aliasOf = (f: string, i: number): string[] => {
     const a = aliases?.[i]?.trim()
     return a ? [a] : [f]
@@ -494,7 +491,9 @@ export function injectH3RefImages(clone: unknown, refImages: string[], aliases?:
   if (refImages.length === 0) return
   if (!isWorkflowObject(clone)) return
   // Krea2 图生图：把参考图写进 LoadImage 节点（上传后的文件名）
-  const hasKrea2 = Object.values(clone).some((n) => /Krea2EditGroundedEncode|Krea2EditModelPatch/i.test(String(n.class_type)))
+  const hasKrea2 = Object.values(clone).some((n) =>
+    /Krea2EditGroundedEncode|Krea2EditModelPatch/i.test(String(n.class_type))
+  )
   if (hasKrea2) {
     for (const node of Object.values(clone)) {
       if (String(node.class_type) === 'LoadImage') {
@@ -905,7 +904,9 @@ export function buildWorkflow(template: Template, params: WorkflowParams): unkno
   //   - LoadImage 节点加载参考图（用户选中的角色图）
   //   - Krea2EditGroundedEncode.prompt 写提示词（grounding_px>0 的那个是正向）
   //   - EmptySD3LatentImage 决定输出画幅（保留模板默认）
-  const isKrea2 = Object.values(clone).some((n) => /Krea2EditGroundedEncode|Krea2EditModelPatch/i.test(String(n.class_type)))
+  const isKrea2 = Object.values(clone).some((n) =>
+    /Krea2EditGroundedEncode|Krea2EditModelPatch/i.test(String(n.class_type))
+  )
   if (isKrea2) {
     // 正向节点判定：优先看「谁接了 KSampler.positive」，其次看 grounding_px。
     // 注意 grounding_px 经 UI→API 转换后可能是 undefined（widget 未落到 inputs），
@@ -966,7 +967,8 @@ export function buildWorkflow(template: Template, params: WorkflowParams): unkno
       const negRef = node.inputs.negative_prompt
       if (Array.isArray(negRef) && typeof negRef[0] === 'string') {
         const up = clone[negRef[0]]
-        if (up && /PrimitiveString/i.test(String(up.class_type)) && 'value' in up.inputs) up.inputs.value = params.negative
+        if (up && /PrimitiveString/i.test(String(up.class_type)) && 'value' in up.inputs)
+          up.inputs.value = params.negative
       } else if (typeof negRef === 'string') {
         node.inputs.negative_prompt = params.negative
       }

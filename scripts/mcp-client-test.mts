@@ -21,8 +21,21 @@ await saveProject(tmp, {
   name: 'MCP客户端测试',
   createdAt: new Date().toISOString(),
   updatedAt: new Date().toISOString(),
-  settings: { comfy: { host: '127.0.0.1', port: 8188, protocol: 'http' }, aspect: '16:9', style: '', autoRetry: 1, retryDelaySec: 8, activeScriptId: null, presetId: 'auto' },
-  scripts: [], episodes: [], scenes: [], shots: [], assets: [], templates: []
+  settings: {
+    comfy: { host: '127.0.0.1', port: 8188, protocol: 'http' },
+    aspect: '16:9',
+    style: '',
+    autoRetry: 1,
+    retryDelaySec: 8,
+    activeScriptId: null,
+    presetId: 'auto'
+  },
+  scripts: [],
+  episodes: [],
+  scenes: [],
+  shots: [],
+  assets: [],
+  templates: []
 } as never)
 
 const transport = new StdioClientTransport({
@@ -67,13 +80,19 @@ await step('create_script', async () => {
 })
 
 await step('create_episode', async () => {
-  const r = await client.callTool({ name: 'create_episode', arguments: { projectId: pid, title: '第一集', summary: '测试', scriptId } })
+  const r = await client.callTool({
+    name: 'create_episode',
+    arguments: { projectId: pid, title: '第一集', summary: '测试', scriptId }
+  })
   epId = JSON.parse(textOf(r)).created.id
   assert.ok(epId.startsWith('ep_'))
 })
 
 await step('create_scene', async () => {
-  const r = await client.callTool({ name: 'create_scene', arguments: { projectId: pid, episodeId: epId, title: '雨夜小巷', location: '旧城', time: '夜' } })
+  const r = await client.callTool({
+    name: 'create_scene',
+    arguments: { projectId: pid, episodeId: epId, title: '雨夜小巷', location: '旧城', time: '夜' }
+  })
   scId = JSON.parse(textOf(r)).created.id
   assert.ok(scId.startsWith('sc_'))
 })
@@ -81,14 +100,24 @@ await step('create_scene', async () => {
 await step('add_shots 批量建 2 个分镜', async () => {
   const r = await client.callTool({
     name: 'add_shots',
-    arguments: { projectId: pid, sceneId: scId, shots: [{ title: '镜头A', description: '俯拍', duration: 5 }, { title: '镜头B', dialogue: '谁在那', camera: '中景', duration: 6 }] }
+    arguments: {
+      projectId: pid,
+      sceneId: scId,
+      shots: [
+        { title: '镜头A', description: '俯拍', duration: 5 },
+        { title: '镜头B', dialogue: '谁在那', camera: '中景', duration: 6 }
+      ]
+    }
   })
   const data = JSON.parse(textOf(r))
   assert.equal(data.count, 2)
 })
 
 await step('create_asset', async () => {
-  const r = await client.callTool({ name: 'create_asset', arguments: { projectId: pid, kind: 'character', name: 'AI角色', description: 'MCP建', prompt: 'a character' } })
+  const r = await client.callTool({
+    name: 'create_asset',
+    arguments: { projectId: pid, kind: 'character', name: 'AI角色', description: 'MCP建', prompt: 'a character' }
+  })
   assert.ok(JSON.parse(textOf(r)).created.id.startsWith('as_'))
 })
 
@@ -108,7 +137,10 @@ await step('落盘校验：磁盘 project.json 含这些数据', async () => {
 })
 
 // ---- 删除工具级联测试（20261125）----
-let sid = '', eid = '', scid = '', shotIds: string[] = []
+let sid = '',
+  eid = '',
+  scid = '',
+  shotIds: string[] = []
 {
   const raw = JSON.parse(await fsp.readFile(path.join(tmp, pid, 'project.json'), 'utf8'))
   sid = raw.scripts[0].id
@@ -143,7 +175,10 @@ await step('delete_episode 级联删场次', async () => {
 })
 
 await step('delete_script 拒绝删除最后一个剧本', async () => {
-  const r = await client.callTool({ name: 'delete_script', arguments: { projectId: pid, scriptId: sid } }) as unknown as { isError?: boolean; content?: { text?: string }[] }
+  const r = (await client.callTool({
+    name: 'delete_script',
+    arguments: { projectId: pid, scriptId: sid }
+  })) as unknown as { isError?: boolean; content?: { text?: string }[] }
   assert.equal(r.isError, true, '应返回错误')
   assert.ok(String(r.content?.[0]?.text).includes('至少保留一个剧本'))
 })
@@ -160,7 +195,10 @@ await step('delete_script 有 2 个剧本时可级联删一个', async () => {
 })
 
 await step('delete_script 删不存在的剧本会报错', async () => {
-  const r = await client.callTool({ name: 'delete_script', arguments: { projectId: pid, scriptId: '不存在' } }) as unknown as { isError?: boolean; content?: { text?: string }[] }
+  const r = (await client.callTool({
+    name: 'delete_script',
+    arguments: { projectId: pid, scriptId: '不存在' }
+  })) as unknown as { isError?: boolean; content?: { text?: string }[] }
   assert.equal(r.isError, true, '应返回错误')
   assert.ok(String(r.content?.[0]?.text).includes('找不到剧本'))
 })

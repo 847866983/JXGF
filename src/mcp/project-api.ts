@@ -36,7 +36,9 @@ function parseJsonLoose(raw: string): unknown {
 
 const PROJECT_FILE = 'project.json'
 
-export async function listProjects(projectsDir: string): Promise<
+export async function listProjects(
+  projectsDir: string
+): Promise<
   { id: string; name: string; assetCount: number; shotCount: number; scriptCount: number; updatedAt: string }[]
 > {
   await fsp.mkdir(projectsDir, { recursive: true })

@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, Loader2, XCircle } from 'lucide-react'
 import { Sidebar } from './components/Sidebar'
 import ErrorBoundary from './components/ErrorBoundary'
+import { GlobalSearch } from './components/GlobalSearch'
 import { useApp } from './store/app'
 import type { Notice } from './store/app'
 import Dashboard from './pages/Dashboard'
@@ -11,6 +12,7 @@ import Director from './pages/Director'
 import Memory from './pages/Memory'
 import AiAssistant from './pages/AiAssistant'
 import Queue from './pages/Queue'
+import Trash from './pages/Trash'
 import Settings from './pages/Settings'
 
 export default function App(): React.JSX.Element {
@@ -61,7 +63,11 @@ export default function App(): React.JSX.Element {
           useApp.setState({ project: snap })
         } else {
           const pid = useApp.getState().project?.id
-          if (pid) void useApp.getState().openProject(pid).catch(() => undefined)
+          if (pid)
+            void useApp
+              .getState()
+              .openProject(pid)
+              .catch(() => undefined)
         }
       }
       if (event.type === 'update:state') {
@@ -102,12 +108,14 @@ export default function App(): React.JSX.Element {
               <Route path="/memory" element={<Memory />} />
               <Route path="/ai" element={<AiAssistant />} />
               <Route path="/queue" element={<Queue />} />
+              <Route path="/trash" element={<Trash />} />
               <Route path="/settings" element={<Settings />} />
             </Routes>
           </ErrorBoundary>
         </div>
       </main>
       <ToastStack />
+      <GlobalSearch />
     </div>
   )
 }
@@ -126,7 +134,11 @@ function ToastStack(): React.JSX.Element {
       case 'danger':
         return { fg: 'var(--c-danger)', bg: 'rgba(251, 113, 133, 0.08)', icon: <XCircle size={15} /> }
       default:
-        return { fg: 'var(--c-busy)', bg: 'rgba(155, 130, 255, 0.08)', icon: <Loader2 size={15} className="animate-spin" /> }
+        return {
+          fg: 'var(--c-busy)',
+          bg: 'rgba(155, 130, 255, 0.08)',
+          icon: <Loader2 size={15} className="animate-spin" />
+        }
     }
   }
 

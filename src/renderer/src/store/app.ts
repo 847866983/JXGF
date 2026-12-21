@@ -55,6 +55,9 @@ interface AppState {
   hardwareLoading: boolean
   /** 全局通知中心（右上角 Toast 栈），纯 UI 状态 */
   notices: Notice[]
+  /** 全局搜索（Ctrl+K）开关，纯 UI 状态 */
+  searchOpen: boolean
+  setSearchOpen: (open: boolean) => void
   pushNotice: (type: NoticeType, text: string) => void
   dismissNotice: (id: number) => void
   loadHardware: () => Promise<void>
@@ -85,6 +88,9 @@ export const useApp = create<AppState>((set, get) => ({
   update: null,
   hardwareLoading: false,
   notices: [],
+  searchOpen: false,
+
+  setSearchOpen: (open) => set({ searchOpen: open }),
 
   pushNotice: (type, text) => {
     const id = noticeSeq++

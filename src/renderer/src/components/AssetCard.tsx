@@ -20,8 +20,13 @@ export function AssetCard({
   const versionCount = (asset.images ?? []).length
 
   return (
-    <div className="panel group overflow-hidden text-left transition-colors hover:border-accent/40">
-      <button type="button" className="relative block aspect-video w-full overflow-hidden" onClick={onClick}>
+    <div className="panel group relative overflow-hidden text-left transition-colors hover:border-accent/40">
+      <button
+        type="button"
+        className="relative block aspect-video w-full overflow-hidden"
+        onClick={onClick}
+        aria-label={`打开资产 ${asset.name || '未命名资产'}`}
+      >
         <MediaImage
           src={asset.coverFile}
           alt={asset.name}
@@ -40,48 +45,36 @@ export function AssetCard({
             {versionCount} 版
           </span>
         )}
-        {onDelete && (
-          <span
-            role="button"
-            tabIndex={0}
-            title="删除整张资产卡（含其下所有图片）"
-            className="absolute right-10 top-2 hidden h-6 w-6 items-center justify-center rounded bg-black/65 text-slate-200 hover:bg-rose-600 hover:text-white group-hover:flex"
-            onClick={(e) => {
-              e.stopPropagation()
-              onDelete()
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.stopPropagation()
-                onDelete()
-              }
-            }}
-          >
-            <Trash2 size={12} />
-          </span>
-        )}
-        {onEdit && (
-          <span
-            role="button"
-            tabIndex={0}
-            title="编辑资产信息"
-            className="absolute right-2 top-2 hidden h-6 w-6 items-center justify-center rounded bg-black/65 text-slate-200 hover:bg-accent-600 hover:text-white group-hover:flex"
-            onClick={(e) => {
-              e.stopPropagation()
-              onEdit()
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.stopPropagation()
-                onEdit()
-              }
-            }}
-          >
-            <Pencil size={12} />
-          </span>
-        )}
       </button>
-      <button type="button" className="block w-full p-3 text-left" onClick={onClick}>
+      {/* 操作按钮与主按钮同级，避免 button 内再嵌 role="button" 的非法嵌套交互 */}
+      {onDelete && (
+        <button
+          type="button"
+          title="删除整张资产卡（移入回收站）"
+          aria-label={`删除资产 ${asset.name || '未命名资产'}`}
+          className="absolute right-10 top-2 z-10 inline-flex h-6 w-6 items-center justify-center rounded bg-black/65 text-slate-200 pointer-events-none opacity-0 hover:bg-rose-600 hover:text-white focus:pointer-events-auto focus:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+          onClick={onDelete}
+        >
+          <Trash2 size={12} aria-hidden="true" />
+        </button>
+      )}
+      {onEdit && (
+        <button
+          type="button"
+          title="编辑资产信息"
+          aria-label={`编辑资产 ${asset.name || '未命名资产'}`}
+          className="absolute right-2 top-2 z-10 inline-flex h-6 w-6 items-center justify-center rounded bg-black/65 text-slate-200 pointer-events-none opacity-0 hover:bg-accent-600 hover:text-white focus:pointer-events-auto focus:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+          onClick={onEdit}
+        >
+          <Pencil size={12} aria-hidden="true" />
+        </button>
+      )}
+      <button
+        type="button"
+        className="block w-full p-3 text-left"
+        onClick={onClick}
+        aria-label={`查看资产 ${asset.name || '未命名资产'} 详情`}
+      >
         <div className="truncate text-sm font-medium text-white">{asset.name || '未命名资产'}</div>
         {asset.alias && <div className="mt-0.5 truncate text-xs text-slate-500">{asset.alias}</div>}
         {asset.tags.length > 0 && (
@@ -91,9 +84,7 @@ export function AssetCard({
                 {t}
               </span>
             ))}
-            {asset.tags.length > 4 && (
-              <span className="text-[11px] text-slate-600">+{asset.tags.length - 4}</span>
-            )}
+            {asset.tags.length > 4 && <span className="text-[11px] text-slate-600">+{asset.tags.length - 4}</span>}
           </div>
         )}
       </button>

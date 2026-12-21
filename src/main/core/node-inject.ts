@@ -297,13 +297,16 @@ export function readNodeParams(clone: unknown): Partial<NodeParams> {
     } else if (ct === 'BanZhang_LoRA_VramSafe' && typeof i['LoRA配置'] === 'string') {
       try {
         const rows = JSON.parse(i['LoRA配置'] as string)
-        if (Array.isArray(rows)) out.loraSlots = rows.map((r: Record<string, unknown>) => ({
-          on: r.on !== false,
-          file: String(r.file ?? ''),
-          strength: Number(r.strength ?? 1),
-          note: String(r.note ?? '')
-        }))
-      } catch { /* 配置损坏时忽略 */ }
+        if (Array.isArray(rows))
+          out.loraSlots = rows.map((r: Record<string, unknown>) => ({
+            on: r.on !== false,
+            file: String(r.file ?? ''),
+            strength: Number(r.strength ?? 1),
+            note: String(r.note ?? '')
+          }))
+      } catch {
+        /* 配置损坏时忽略 */
+      }
     } else if (ct === 'BanZhang_MMH3_UpscaleParams' && !out.upscaleTimeChunk) {
       out.upscaleTimeChunk = str(i['放大时间分块'], defaultNodeParams.upscaleTimeChunk ?? '自动（按显存）')
       out.preDecodeSteps = num(i['预显影步数'], defaultNodeParams.preDecodeSteps ?? 0)

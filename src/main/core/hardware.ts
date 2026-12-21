@@ -68,15 +68,16 @@ async function viaNvidiaSmi(): Promise<GpuInfo | null> {
 async function viaWmi(): Promise<GpuInfo | null> {
   try {
     const ps =
-      "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM,DriverVersion | ConvertTo-Json -Compress"
-    const { stdout } = await execFileAsync(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', ps],
-      { timeout: 15000, windowsHide: true }
-    )
+      'Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM,DriverVersion | ConvertTo-Json -Compress'
+    const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+      timeout: 15000,
+      windowsHide: true
+    })
     if (!stdout.trim()) return null
     const parsed: unknown = JSON.parse(stdout)
-    const list: Array<Record<string, unknown>> = Array.isArray(parsed) ? (parsed as []) : [parsed as Record<string, unknown>]
+    const list: Array<Record<string, unknown>> = Array.isArray(parsed)
+      ? (parsed as [])
+      : [parsed as Record<string, unknown>]
     // 优先取显存非空（且非 0）的适配器
     const pick =
       list.find((g) => Number(g.AdapterRAM ?? 0) > 0) ??

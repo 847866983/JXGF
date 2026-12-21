@@ -1,4 +1,4 @@
-# FrameForge 发布前检查：类型检查、自检、构建、可选打包 + 关键配置体检。
+# FrameForge 发布前检查：类型检查、lint、格式、全部自测、构建、可选打包 + 关键配置体检。
 # 用法：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\preflight.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\preflight.ps1 -Package
@@ -46,17 +46,36 @@ if ($eb -match 'owner:\s*frameforge-studio') {
 # ---- 验证链 ----
 Run 'typecheck (node)' @('node_modules\typescript\bin\tsc', '--noEmit', '-p', 'tsconfig.node.json')
 Run 'typecheck (web)' @('node_modules\typescript\bin\tsc', '--noEmit', '-p', 'tsconfig.web.json')
-Run 'selftest' @('scripts\selftest.mts')
+Run 'lint' @('node_modules\eslint\bin\eslint.js', '.', '--quiet')
+Run 'format:check' @('node_modules\prettier\bin\prettier.cjs', '--check', 'src/**/*.{ts,tsx}', 'scripts/**/*.{ts,mts,mjs}')
+Run 'selftest' @('--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', 'scripts\selftest.mts')
+Run 'selftest (mcp)' @('--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', 'scripts\mcp-selftest.mts')
+Run 'selftest (mcp client)' @('--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', 'scripts\mcp-client-test.mts')
 Run 'build' @('node_modules\electron-vite\bin\electron-vite.js', 'build')
+Run 'build:mcp' @('scripts\build-mcp.mjs')
 
 if ($Package) {
   Run 'electron-builder --win' @('node_modules\electron-builder\cli.js', '--win')
-  $installer = Get-ChildItem (Join-Path $root 'release') -Filter '*Setup*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-  $yml = Join-Path $root 'release\latest.yml'
-  if (-not $installer) { Bad 'no NSIS installer found in release/' }
-  else { Ok ("installer: " + $installer.Name + ' (' + [math]::Round($installer.Length / 1MB, 1) + ' MB)') }
-  if (Test-Path $yml) { Ok 'release\latest.yml present (auto-update metadata)' }
-  else { Bad 'release\latest.yml missing' }
+  $outDir = Join-Path $root 'dist'
+  $ver = [string](Get-Content (Join-Path $root 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
+  $installer = Join-Path $outDir "frameforge-setup-$ver.exe"
+  $yml = Join-Path $outDir 'latest.yml'
+  if (-not (Test-Path $installer)) {
+    Bad "missing installer: dist\frameforge-setup-$ver.exe"
+  } else {
+    $fi = Get-Item $installer
+    if ($fi.Length -lt 1MB) { Bad "installer too small: $($fi.Name)" }
+    else { Ok ("installer: " + $fi.Name + ' (' + [math]::Round($fi.Length / 1MB, 1) + ' MB)') }
+  }
+  if (Test-Path $yml) {
+    $ymlText = Get-Content $yml -Raw
+    $verOk = $ymlText -match ('(?m)^version:\s*' + [regex]::Escape($ver))
+    $fileOk = $ymlText -match ('(?m)^path:\s*frameforge-setup-' + [regex]::Escape($ver) + '\.exe')
+    if ($verOk -and $fileOk) { Ok "dist\latest.yml matches version $ver + installer filename" }
+    else { Bad "dist\latest.yml version/path does not match $ver" }
+  } else {
+    Bad 'dist\latest.yml missing'
+  }
 }
 
 Say ''

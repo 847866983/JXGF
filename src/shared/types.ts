@@ -204,7 +204,12 @@ export interface Episode {
   stages?: { first: boolean; second: boolean; third: boolean; superRes: boolean }
   sampler?: { steps?: number; cfg?: number; sampler?: string; scheduler?: string }
   /** 每个阶段各自的采样参数（一采/二采/三采/超分） */
-  stageParams?: Partial<Record<'first' | 'second' | 'third' | 'superRes', { steps?: number; cfg?: number; sampler?: string; scheduler?: string; denoise?: number }>>
+  stageParams?: Partial<
+    Record<
+      'first' | 'second' | 'third' | 'superRes',
+      { steps?: number; cfg?: number; sampler?: string; scheduler?: string; denoise?: number }
+    >
+  >
   /** 文案台 presets 快捷短语（点一下追加到当前段提示词） */
   presets?: string[]
   /** 时间轴「推送整片」：把已生成的整片作为视频参考传给后续段 */
@@ -410,6 +415,23 @@ export interface Shot {
   updatedAt: string
 }
 
+/** 工程内回收站条目（资产 / 剧本 / 剧集 / 场次 / 分镜），保留删除时的完整快照 */
+export type TrashEntry =
+  | { id: string; kind: 'asset'; label: string; deletedAt: string; asset: Asset }
+  | {
+      id: string
+      kind: 'script'
+      label: string
+      deletedAt: string
+      script: Script
+      episodes: Episode[]
+      scenes: Scene[]
+      shots: Shot[]
+    }
+  | { id: string; kind: 'episode'; label: string; deletedAt: string; episode: Episode; scenes: Scene[]; shots: Shot[] }
+  | { id: string; kind: 'scene'; label: string; deletedAt: string; scene: Scene; shots: Shot[] }
+  | { id: string; kind: 'shot'; label: string; deletedAt: string; shot: Shot }
+
 export interface TemplateMapping {
   version: number
   positive?: string | number
@@ -473,8 +495,18 @@ export interface Project {
   templates: Template[]
   /** AI 助手对话历史，旧项目缺省时按空数组处理 */
   aiChat?: AiChatMessage[]
+  /** 工程内回收站：删除的资产/剧本/剧集/场次/分镜快照，可恢复 */
+  trash?: TrashEntry[]
   /** 运行时乐观锁版本号：主进程每次写入 current 递增，渲染层保存时校验，防止旧快照覆盖后台写回的产物。不参与业务语义。 */
   rev?: number
+}
+
+/** 已移入回收站的整个工程（存储在 projects/.trash/ 下） */
+export interface ProjectTrashItem {
+  trashId: string
+  originalId: string
+  name: string
+  deletedAt: string
 }
 
 export interface ProjectSummary {
@@ -563,7 +595,12 @@ export interface JobParams {
   samplerName?: string
   scheduler?: string
   /** 各阶段采样参数 */
-  stageParams?: Partial<Record<'first' | 'second' | 'third' | 'superRes', { steps?: number; cfg?: number; sampler?: string; scheduler?: string; denoise?: number }>>
+  stageParams?: Partial<
+    Record<
+      'first' | 'second' | 'third' | 'superRes',
+      { steps?: number; cfg?: number; sampler?: string; scheduler?: string; denoise?: number }
+    >
+  >
   /** 生成阶段开关（一采/二采/三采/超分） */
   stages?: { first: boolean; second: boolean; third: boolean; superRes: boolean }
   /** 分段导演台：H3 h3_data 覆盖字段（画布/参考/语义桥/续接等） */

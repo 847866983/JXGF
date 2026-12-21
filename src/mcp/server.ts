@@ -62,7 +62,10 @@ const skillsRoot = resolveSkillsRoot()
 const server = new McpServer({ name: 'jingxu-studio', version: '0.1.0' })
 
 // 帮助函数：加载项目 -> 修改 -> 保存
-async function withProject<T>(projectId: string, fn: (p: ReturnType<typeof openProject> extends Promise<infer R> ? R : never) => Promise<T> | T): Promise<T> {
+async function withProject<T>(
+  projectId: string,
+  fn: (p: ReturnType<typeof openProject> extends Promise<infer R> ? R : never) => Promise<T> | T
+): Promise<T> {
   const project = await openProject(projectsDir, projectId)
   const result = await fn(project)
   await saveProject(projectsDir, project)
@@ -93,7 +96,11 @@ server.tool(
       episodes: p.episodes.length,
       scenes: p.scenes.length,
       shots: p.shots.length,
-      assets: { characters: p.assets.filter((a) => a.kind === 'character').length, scenes: p.assets.filter((a) => a.kind === 'scene').length, props: p.assets.filter((a) => a.kind === 'prop').length }
+      assets: {
+        characters: p.assets.filter((a) => a.kind === 'character').length,
+        scenes: p.assets.filter((a) => a.kind === 'scene').length,
+        props: p.assets.filter((a) => a.kind === 'prop').length
+      }
     })
   }
 )
@@ -258,7 +265,17 @@ server.tool(
     const shot = await withProject(projectId, (p) => {
       if (!p.scenes.some((s) => s.id === sceneId)) throw new Error(`找不到场次 ${sceneId}`)
       const idx = p.shots.filter((s) => s.sceneId === sceneId).length + 1
-      const sh = makeShot({ sceneId, title, index: idx, description, dialogue, camera, duration, characterIds, assetIds })
+      const sh = makeShot({
+        sceneId,
+        title,
+        index: idx,
+        description,
+        dialogue,
+        camera,
+        duration,
+        characterIds,
+        assetIds
+      })
       p.shots.push(sh)
       return sh
     })
@@ -293,7 +310,17 @@ server.tool(
       const out = []
       for (const s of shots) {
         idx += 1
-        const sh = makeShot({ sceneId, title: s.title, index: idx, description: s.description, dialogue: s.dialogue, camera: s.camera, duration: s.duration, characterIds: s.characterIds, assetIds: s.assetIds })
+        const sh = makeShot({
+          sceneId,
+          title: s.title,
+          index: idx,
+          description: s.description,
+          dialogue: s.dialogue,
+          camera: s.camera,
+          duration: s.duration,
+          characterIds: s.characterIds,
+          assetIds: s.assetIds
+        })
         p.shots.push(sh)
         out.push({ id: sh.id, title: sh.title, index: sh.index })
       }
@@ -398,7 +425,19 @@ server.tool(
   async ({ projectId, sceneId }) => {
     const p = await openProject(projectsDir, projectId)
     const shots = sceneId ? p.shots.filter((s) => s.sceneId === sceneId) : p.shots
-    return ok(shots.map((s) => ({ id: s.id, sceneId: s.sceneId, index: s.index, title: s.title, description: s.description, dialogue: s.dialogue, camera: s.camera, duration: s.duration, status: s.status })))
+    return ok(
+      shots.map((s) => ({
+        id: s.id,
+        sceneId: s.sceneId,
+        index: s.index,
+        title: s.title,
+        description: s.description,
+        dialogue: s.dialogue,
+        camera: s.camera,
+        duration: s.duration,
+        status: s.status
+      }))
+    )
   }
 )
 
@@ -408,22 +447,21 @@ server.tool(
   {
     projectId: z.string(),
     shotId: z.string(),
-    patch: z
-      .object({
-        title: z.string().optional(),
-        description: z.string().optional(),
-        dialogue: z.string().optional(),
-        camera: z.string().optional(),
-        duration: z.number().optional(),
-        /** 视频生成提示词（详细版） */
-        prompt: z.string().optional(),
-        characterIds: z.array(z.string()).optional(),
-        assetIds: z.array(z.string()).optional(),
-        /** 角色位置/动作说明：资产 id -> 描述 */
-        characterNotes: z.record(z.string(), z.string()).optional(),
-        /** 分段参数（浅合并到 shot.segment） */
-        segment: z.record(z.string(), z.any()).optional()
-      })
+    patch: z.object({
+      title: z.string().optional(),
+      description: z.string().optional(),
+      dialogue: z.string().optional(),
+      camera: z.string().optional(),
+      duration: z.number().optional(),
+      /** 视频生成提示词（详细版） */
+      prompt: z.string().optional(),
+      characterIds: z.array(z.string()).optional(),
+      assetIds: z.array(z.string()).optional(),
+      /** 角色位置/动作说明：资产 id -> 描述 */
+      characterNotes: z.record(z.string(), z.string()).optional(),
+      /** 分段参数（浅合并到 shot.segment） */
+      segment: z.record(z.string(), z.any()).optional()
+    })
   },
   async ({ projectId, shotId, patch }) => {
     const shot = await withProject(projectId, (p) => {
@@ -587,15 +625,10 @@ server.tool(
   }
 )
 
-server.tool(
-  'list_h3_references',
-  '列出 H3 技能可用的参考规则（配合 read_h3_reference 读取）',
-  {},
-  async () => {
-    const refs = await listSkillRefs(skillsRoot)
-    return ok(refs.map((r) => r.name))
-  }
-)
+server.tool('list_h3_references', '列出 H3 技能可用的参考规则（配合 read_h3_reference 读取）', {}, async () => {
+  const refs = await listSkillRefs(skillsRoot)
+  return ok(refs.map((r) => r.name))
+})
 
 server.tool(
   'read_h3_reference',

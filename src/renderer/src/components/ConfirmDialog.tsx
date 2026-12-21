@@ -39,26 +39,29 @@ export function ConfirmDialog({
   const close = (): void => onCancel?.()
 
   return (
-    <Modal title={title} onClose={close} size="md" footer={
-      <>
-        {cancelText !== null && (
-          <button className="btn-ghost" onClick={close}>
-            {cancelText}
+    <Modal
+      title={title}
+      onClose={close}
+      size="md"
+      footer={
+        <>
+          {cancelText !== null && (
+            <button className="btn-ghost" onClick={close}>
+              {cancelText}
+            </button>
+          )}
+          <button
+            ref={confirmRef}
+            className={
+              danger ? 'btn border border-rose-500/40 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30' : 'btn-primary'
+            }
+            onClick={onConfirm}
+          >
+            {confirmText}
           </button>
-        )}
-        <button
-          ref={confirmRef}
-          className={
-            danger
-              ? 'btn border border-rose-500/40 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
-              : 'btn-primary'
-          }
-          onClick={onConfirm}
-        >
-          {confirmText}
-        </button>
-      </>
-    }>
+        </>
+      }
+    >
       <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-300">{message}</div>
     </Modal>
   )

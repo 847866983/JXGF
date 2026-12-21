@@ -28,7 +28,14 @@ const out = path.join(root, 'out', 'mcp', 'server.mjs')
 fs.mkdirSync(path.dirname(out), { recursive: true })
 execFileSync(
   esbuild,
-  [path.join(root, 'src', 'mcp', 'server.ts'), '--bundle', '--platform=node', '--format=esm', `--outfile=${out}`, '--packages=bundle'],
+  [
+    path.join(root, 'src', 'mcp', 'server.ts'),
+    '--bundle',
+    '--platform=node',
+    '--format=esm',
+    `--outfile=${out}`,
+    '--packages=bundle'
+  ],
   { stdio: 'inherit' }
 )
 console.log(`MCP server bundled -> ${out} (${(fs.statSync(out).size / 1024).toFixed(1)} KB)`)

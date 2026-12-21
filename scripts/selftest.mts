@@ -6,18 +6,45 @@
 import assert from 'node:assert'
 import http from 'node:http'
 import os from 'node:os'
+import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { PRESETS, presetFor } from '../src/main/core/presets.ts'
-import { appendRefTags, buildWorkflow, extractH3Chain, injectH3RefImages, injectH3RefVideos, NODE_UPSCALE_MODES, toNodeUpscaleMode, toNodeUpscaleSampler, toNodeUpscaleScheduler } from '../src/main/core/workflow.ts'
+import {
+  appendRefTags,
+  buildWorkflow,
+  extractH3Chain,
+  injectH3RefImages,
+  injectH3RefVideos,
+  NODE_UPSCALE_MODES,
+  toNodeUpscaleMode,
+  toNodeUpscaleSampler,
+  toNodeUpscaleScheduler
+} from '../src/main/core/workflow.ts'
 import { COMFY_SAMPLERS, COMFY_SCHEDULERS, UPSCALE_VRAM_PRESETS } from '../src/shared/types.ts'
-import { composeDeskText, normalizeRefs, dropUnbackedRefs, filterSlotsByPrompt, presentationOrder, emptySlots, alignFrames, nearestFrames } from '../src/main/core/h3-prompt.ts'
+import type { Episode, Scene, Shot } from '../src/shared/types.ts'
+import { mediaFilesOfTrashEntry, pushTrashEntry, restoreTrashEntry } from '../src/shared/trash.ts'
+import {
+  composeDeskText,
+  normalizeRefs,
+  dropUnbackedRefs,
+  filterSlotsByPrompt,
+  presentationOrder,
+  emptySlots,
+  alignFrames,
+  nearestFrames
+} from '../src/main/core/h3-prompt.ts'
 import { buildSegmentContracts, refSlotsFromFiles, aliasEnabled } from '../src/main/core/h3-contract.ts'
 import { applyNodeParams, readNodeParams } from '../src/main/core/node-inject.ts'
 import { withNodeParamsDefaults, defaultSla, defaultVideoCombine, freshNodeParams } from '../src/shared/node-params.ts'
 import { exportProjectToFile, importProjectFromFile, collectProjectFiles } from '../src/main/core/project-archive.ts'
 import { ComfyClient } from '../src/main/core/comfy.ts'
-import { collectMediaFiles, collectHistoryFiles, pickFinalMedia, sanitizeOutputName } from '../src/main/core/output-files.ts'
+import {
+  collectMediaFiles,
+  collectHistoryFiles,
+  pickFinalMedia,
+  sanitizeOutputName
+} from '../src/main/core/output-files.ts'
 import {
   pickQwenT2ITemplate,
   pickQwenEditTemplate,
@@ -32,7 +59,7 @@ import {
   fourViewNegative
 } from '../src/renderer/src/lib/assetGen.ts'
 import { buildChatUrl, normalizeAiConfig, defaultAiConfig } from '../src/shared/ai.ts'
-import { ProjectStore, uid, now } from '../src/main/core/store.ts'
+import { ProjectStore, uid, now, emptyProject } from '../src/main/core/store.ts'
 import { listMemory, readMemory, writeMemory, appendMemory } from '../src/main/core/memory.ts'
 import { AiAssistant } from '../src/main/core/ai-assistant.ts'
 import { explainError } from '../src/renderer/src/lib/errorHelp.ts'
@@ -113,7 +140,11 @@ const h3Template = {
     '265': {
       class_type: 'CSGlideDeskCS',
       inputs: {
-        desk_data: JSON.stringify({ chain: { name: '工程', clip: 'clip_0001', shot: 'clip_0001' }, global: '', segs: { clip_0001: '旧提示词' } })
+        desk_data: JSON.stringify({
+          chain: { name: '工程', clip: 'clip_0001', shot: 'clip_0001' },
+          global: '',
+          segs: { clip_0001: '旧提示词' }
+        })
       }
     },
     '277': { class_type: 'KSampler', inputs: { seed: 12, steps: 4 } }
@@ -149,13 +180,21 @@ const h3ChainTemplate = {
   apiJson: {
     '506': {
       class_type: 'CSGlideCastCS',
-      inputs: { h3_data: JSON.stringify({ mode: 'ref2va', chain: { name: '未命名工程 42', clip: 'clip_0001', shot: 'xmlekr2' } }) }
+      inputs: {
+        h3_data: JSON.stringify({
+          mode: 'ref2va',
+          chain: { name: '未命名工程 42', clip: 'clip_0001', shot: 'xmlekr2' }
+        })
+      }
     }
   },
   mapping: { version: 1 },
   createdAt: new Date().toISOString()
 }
-const chainWf = buildWorkflow(h3ChainTemplate, { mode: 'ref2va', frames: 33 }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>
+const chainWf = buildWorkflow(h3ChainTemplate, { mode: 'ref2va', frames: 33 }) as Record<
+  string,
+  { class_type: string; inputs: Record<string, unknown> }
+>
 const chainInfo = extractH3Chain(chainWf)
 ok('H3：extractH3Chain 提取工程名', () => assert.equal(chainInfo?.name, '未命名工程 42'))
 ok('H3：extractH3Chain 提取 shot', () => assert.equal(chainInfo?.shot, 'xmlekr2'))
@@ -182,7 +221,10 @@ const rackTemplate = {
   mapping: { version: 1 },
   createdAt: new Date().toISOString()
 }
-const rackWf = buildWorkflow(rackTemplate, { mode: 'ref2va' }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>
+const rackWf = buildWorkflow(rackTemplate, { mode: 'ref2va' }) as Record<
+  string,
+  { class_type: string; inputs: Record<string, unknown> }
+>
 injectH3RefImages(rackWf, ['cglide/a.png', 'cglide/b.png'])
 const rackOut = JSON.parse(String(rackWf['257'].inputs.rack_data)) as { slots: { images: { file: string }[] } }
 ok('H3：参考图注入媒体架 slots.images', () => {
@@ -191,7 +233,10 @@ ok('H3：参考图注入媒体架 slots.images', () => {
   assert.equal(rackOut.slots.images[1].file, 'cglide/b.png')
 })
 ok('H3：空参考图不改变媒体架', () => {
-  const t2 = buildWorkflow(rackTemplate, { mode: 'ref2va' }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>
+  const t2 = buildWorkflow(rackTemplate, { mode: 'ref2va' }) as Record<
+    string,
+    { class_type: string; inputs: Record<string, unknown> }
+  >
   injectH3RefImages(t2, [])
   const r = JSON.parse(String(t2['257'].inputs.rack_data)) as { slots: { images: unknown[] } }
   assert.equal(r.slots.images.length, 0)
@@ -248,8 +293,40 @@ const concStore = new ProjectStore(path.join(tmp4, 'conc'))
 await concStore.init()
 await concStore.create('并发项目')
 const cur = concStore.getCurrent()!
-const p1 = (async () => { cur.assets.push({ id: uid('a1_'), kind: 'character', name: 'A', tags: [], description: '', prompt: '', negative: '', coverFile: null, images: [], versions: [], createdAt: now(), updatedAt: now() }); await concStore.flush() })()
-const p2 = (async () => { cur.assets.push({ id: uid('a2_'), kind: 'scene', name: 'B', tags: [], description: '', prompt: '', negative: '', coverFile: null, images: [], versions: [], createdAt: now(), updatedAt: now() }); await concStore.flush() })()
+const p1 = (async () => {
+  cur.assets.push({
+    id: uid('a1_'),
+    kind: 'character',
+    name: 'A',
+    tags: [],
+    description: '',
+    prompt: '',
+    negative: '',
+    coverFile: null,
+    images: [],
+    versions: [],
+    createdAt: now(),
+    updatedAt: now()
+  })
+  await concStore.flush()
+})()
+const p2 = (async () => {
+  cur.assets.push({
+    id: uid('a2_'),
+    kind: 'scene',
+    name: 'B',
+    tags: [],
+    description: '',
+    prompt: '',
+    negative: '',
+    coverFile: null,
+    images: [],
+    versions: [],
+    createdAt: now(),
+    updatedAt: now()
+  })
+  await concStore.flush()
+})()
 await Promise.all([p1, p2])
 const reopened2 = await concStore.open(cur.id)
 ok('store：并发 flush 串行化不丢数据', () => assert.equal(reopened2.assets.length, 2))
@@ -324,7 +401,10 @@ const memDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'jxgf-mem-'))
 const memList0 = await listMemory(memDir)
 ok('memory：listMemory 返回 5 类记忆且初始不存在', () => {
   assert.equal(memList0.length, 5)
-  assert.equal(memList0.every((m) => m.exists === false), true)
+  assert.equal(
+    memList0.every((m) => m.exists === false),
+    true
+  )
   assert.deepEqual(
     memList0.map((m) => m.key),
     ['world', 'characters', 'style', 'continuity', 'decisions']
@@ -386,7 +466,10 @@ const aiSrv = http.createServer((req, res) => {
                   {
                     id: 'c1',
                     type: 'function',
-                    function: { name: 'create_asset', arguments: JSON.stringify({ kind: 'character', name: '测试角色', prompt: 'a man' }) }
+                    function: {
+                      name: 'create_asset',
+                      arguments: JSON.stringify({ kind: 'character', name: '测试角色', prompt: 'a man' })
+                    }
                   }
                 ]
               }
@@ -422,12 +505,20 @@ const ksTemplate = {
   kind: 'video' as const,
   description: '',
   apiJson: {
-    '1': { class_type: 'KSampler', inputs: { seed: 1, steps: 4, cfg: 1, sampler_name: 'euler', scheduler: 'simple', denoise: 1 } }
+    '1': {
+      class_type: 'KSampler',
+      inputs: { seed: 1, steps: 4, cfg: 1, sampler_name: 'euler', scheduler: 'simple', denoise: 1 }
+    }
   },
   mapping: { version: 1 },
   createdAt: new Date().toISOString()
 }
-const ksWf = buildWorkflow(ksTemplate, { steps: 8, cfg: 2.5, samplerName: 'res_multistep', scheduler: 'beta' }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>
+const ksWf = buildWorkflow(ksTemplate, {
+  steps: 8,
+  cfg: 2.5,
+  samplerName: 'res_multistep',
+  scheduler: 'beta'
+}) as Record<string, { class_type: string; inputs: Record<string, unknown> }>
 ok('参数：steps 注入 KSampler', () => assert.equal(ksWf['1'].inputs.steps, 8))
 ok('参数：cfg 注入 KSampler', () => assert.equal(ksWf['1'].inputs.cfg, 2.5))
 ok('参数：sampler 注入 KSampler', () => assert.equal(ksWf['1'].inputs.sampler_name, 'res_multistep'))
@@ -453,17 +544,37 @@ const segH3Template = {
         })
       }
     },
-    '2': { class_type: 'BanZhang_MMH3_Upscale', inputs: { 步数: 2, 去噪强度: 0.45, 音频重绘强度: 0.3, 采样器: 'euler', 调度器: 'simple' } },
-    '3': { class_type: 'BanZhang_MMH3_UpscaleParams', inputs: { 放大模式: '按倍数', 放大倍数: 1, 目标宽度: 1280, 目标高度: 704, 每块帧数: 107, 重叠帧数: 22 } },
+    '2': {
+      class_type: 'BanZhang_MMH3_Upscale',
+      inputs: { 步数: 2, 去噪强度: 0.45, 音频重绘强度: 0.3, 采样器: 'euler', 调度器: 'simple' }
+    },
+    '3': {
+      class_type: 'BanZhang_MMH3_UpscaleParams',
+      inputs: { 放大模式: '按倍数', 放大倍数: 1, 目标宽度: 1280, 目标高度: 704, 每块帧数: 107, 重叠帧数: 22 }
+    },
     '4': { class_type: 'BanZhang_RIFE_Interpolation', inputs: { 插帧倍数: 2, 序列源帧率: 24, 保留原音: '开' } },
-    '5': { class_type: 'CSGlideDeskCS', inputs: { desk_data: JSON.stringify({ chain: { name: 'old', clip: 'clip_0001', shot: 'x' }, segs: { clip_0001: '旧提示词' } }) } }
+    '5': {
+      class_type: 'CSGlideDeskCS',
+      inputs: {
+        desk_data: JSON.stringify({
+          chain: { name: 'old', clip: 'clip_0001', shot: 'x' },
+          segs: { clip_0001: '旧提示词' }
+        })
+      }
+    }
   },
   mapping: { version: 1 },
   createdAt: new Date().toISOString()
 }
 const segWf = buildWorkflow(segH3Template, {
   positive: '新的提示词',
-  h3: { ratio: '9:16', pin_head: 2, bridge_alpha: 0.7, cont: { mode: 'latent' }, chain: { name: 'E1', clip: 'clip_0002', shot: 's2' } },
+  h3: {
+    ratio: '9:16',
+    pin_head: 2,
+    bridge_alpha: 0.7,
+    cont: { mode: 'latent' },
+    chain: { name: 'E1', clip: 'clip_0002', shot: 's2' }
+  },
   upscale: {
     enabled: true,
     mode: '倍数',
@@ -496,12 +607,18 @@ ok('分段：chain 身份写入', () => {
   assert.equal(segH3Out.chain?.clip, 'clip_0002')
 })
 ok('H3：提示词写入 h3_data.prompt（驱动画面的关键字段）', () => {
-  const pWf = buildWorkflow(h3Template, { positive: '一段暴风雪中的星港调度场景' }) as Record<string, { inputs: Record<string, unknown> }>
+  const pWf = buildWorkflow(h3Template, { positive: '一段暴风雪中的星港调度场景' }) as Record<
+    string,
+    { inputs: Record<string, unknown> }
+  >
   const pData = JSON.parse(String(pWf['261'].inputs.h3_data))
   assert.equal(pData.prompt, '一段暴风雪中的星港调度场景')
 })
 ok('H3：prompt_text 断线改为直接字符串（确保提示词真正生效）', () => {
-  const pWf = buildWorkflow(h3Template, { positive: '星港暴风雪场景' }) as Record<string, { inputs: Record<string, unknown> }>
+  const pWf = buildWorkflow(h3Template, { positive: '星港暴风雪场景' }) as Record<
+    string,
+    { inputs: Record<string, unknown> }
+  >
   assert.equal(pWf['261'].inputs.prompt_text, '星港暴风雪场景')
 })
 ok('分段：放大重绘步数/去噪注入', () => {
@@ -541,7 +658,10 @@ ok('分段：抽帧/插帧注入', () => {
 })
 ok('分段：参考视频写入媒体架 videos 槽', () => {
   const rackWf = {
-    '1': { class_type: 'CSGlideH3MediaRackCS', inputs: { rack_data: JSON.stringify({ slots: { images: [], videos: [] } }) } }
+    '1': {
+      class_type: 'CSGlideH3MediaRackCS',
+      inputs: { rack_data: JSON.stringify({ slots: { images: [], videos: [] } }) }
+    }
   } as Record<string, { class_type: string; inputs: Record<string, unknown> }>
   injectH3RefVideos(rackWf, ['prev_seg.mp4'])
   const rack = JSON.parse(String(rackWf['1'].inputs.rack_data))
@@ -566,7 +686,12 @@ ok('分段：t2v 模式清空媒体架参考图残留（h3.mode 传入）', () =
       },
       '2': {
         class_type: 'CSGlideH3MediaRackCS',
-        inputs: { rack_data: JSON.stringify({ slots: { images: [{ file: 'old.png' }], videos: [], audios: [] }, segs: { clip_0001: { slots: { images: [{ file: 'old.png' }], videos: [], audios: [] } } } }) }
+        inputs: {
+          rack_data: JSON.stringify({
+            slots: { images: [{ file: 'old.png' }], videos: [], audios: [] },
+            segs: { clip_0001: { slots: { images: [{ file: 'old.png' }], videos: [], audios: [] } } }
+          })
+        }
       }
     },
     mapping: { version: 1 },
@@ -611,7 +736,17 @@ ok('产物：collectHistoryFiles 从 history 多节点 outputs 提取产物', ()
 ok('产物：空 outputs 不误判', () => assert.equal(collectHistoryFiles({}).length, 0))
 ok('产物：识别 节点包 painter_output（H3 三采视频，之前一直生成中的根因）', () => {
   const files = collectHistoryFiles({
-    '471': { painter_output: [{ filename: '三采_N471_0003.mp4', subfolder: '', type: 'output', src_path: 'D:/comfyui/output/三采_N471_0003.mp4', metadata: { kind: 'video', width: 896, height: 480 } }] }
+    '471': {
+      painter_output: [
+        {
+          filename: '三采_N471_0003.mp4',
+          subfolder: '',
+          type: 'output',
+          src_path: 'D:/comfyui/output/三采_N471_0003.mp4',
+          metadata: { kind: 'video', width: 896, height: 480 }
+        }
+      ]
+    }
   })
   assert.equal(files.length, 1)
   assert.equal(files[0].filename, '三采_N471_0003.mp4')
@@ -625,7 +760,10 @@ ok('AI：base 地址自动拼 /chat/completions', () => {
 })
 ok('AI：完整端点原样使用不重复拼接', () => {
   assert.equal(buildChatUrl('https://gw.example.com/v1/chat/completions'), 'https://gw.example.com/v1/chat/completions')
-  assert.equal(buildChatUrl('https://gw.example.com/v1/chat/completions/'), 'https://gw.example.com/v1/chat/completions')
+  assert.equal(
+    buildChatUrl('https://gw.example.com/v1/chat/completions/'),
+    'https://gw.example.com/v1/chat/completions'
+  )
 })
 ok('AI：裸域名也能拼出端点', () => {
   assert.equal(buildChatUrl('https://gw.example.com'), 'https://gw.example.com/chat/completions')
@@ -672,13 +810,22 @@ const qwenTpl = {
         })
       }
     },
-    '246': { class_type: 'CSGlideH3MediaRackCS', inputs: { rack_data: JSON.stringify({ slots: { images: [], videos: [], audios: [] } }) } },
-    '243': { class_type: 'KSampler', inputs: { seed: 1, steps: 4, cfg: 1.1, sampler_name: 'euler', scheduler: 'normal' } }
+    '246': {
+      class_type: 'CSGlideH3MediaRackCS',
+      inputs: { rack_data: JSON.stringify({ slots: { images: [], videos: [], audios: [] } }) }
+    },
+    '243': {
+      class_type: 'KSampler',
+      inputs: { seed: 1, steps: 4, cfg: 1.1, sampler_name: 'euler', scheduler: 'normal' }
+    }
   },
   mapping: { version: 1 },
   createdAt: new Date().toISOString()
 }
-const qwWf = buildWorkflow(qwenTpl, { positive: '新提示词', negative: '新负面', width: 1024, height: 768 }) as Record<string, { inputs: Record<string, unknown> }>
+const qwWf = buildWorkflow(qwenTpl, { positive: '新提示词', negative: '新负面', width: 1024, height: 768 }) as Record<
+  string,
+  { inputs: Record<string, unknown> }
+>
 const qwData = JSON.parse(String(qwWf['245'].inputs.qwen_data)) as {
   prompt?: string
   negative_prompt?: string
@@ -689,7 +836,10 @@ ok('千问编辑：负面写入 negative_prompt', () => assert.equal(qwData.nega
 ok('千问编辑：画布尺寸写入', () => assert.equal(qwData.canvas.w, 1024) && assert.equal(qwData.canvas.h, 768))
 ok('千问编辑：采样器参数注入', () => assert.equal(qwWf['243'].inputs.steps, 4))
 
-const qwRefWf = buildWorkflow(qwenTpl, { positive: 'p', refImages: ['ref.png'] }) as Record<string, { inputs: Record<string, unknown> }>
+const qwRefWf = buildWorkflow(qwenTpl, { positive: 'p', refImages: ['ref.png'] }) as Record<
+  string,
+  { inputs: Record<string, unknown> }
+>
 const qwRefData = JSON.parse(String(qwRefWf['245'].inputs.qwen_data)) as {
   canvas_from_ref?: boolean
 }
@@ -711,20 +861,43 @@ ok('H3 三采仍判为视频', () => {
 })
 
 // ---- 模板显存自适应 ----
-const gpu6 = { vendor: 'nvidia' as const, name: 'RTX 2060', vramMB: 6144, vramKnown: true, driver: '', cudaAvailable: true, raw: '' }
-const gpu12 = { vendor: 'nvidia' as const, name: 'RTX 3080', vramMB: 12288, vramKnown: true, driver: '', cudaAvailable: true, raw: '' }
+const gpu6 = {
+  vendor: 'nvidia' as const,
+  name: 'RTX 2060',
+  vramMB: 6144,
+  vramKnown: true,
+  driver: '',
+  cudaAvailable: true,
+  raw: ''
+}
+const gpu12 = {
+  vendor: 'nvidia' as const,
+  name: 'RTX 3080',
+  vramMB: 12288,
+  vramKnown: true,
+  driver: '',
+  cudaAvailable: true,
+  raw: ''
+}
 const tplApi = {
-  a: { class_type: 'BanZhang_MMH3_UpscaleParams', inputs: { '放大模型': 'minimax_h3_latent_upscaler_3d_bf16.safetensors', '放大倍数': 1.5, '显存预设': '12 GB' } },
-  b: { class_type: 'BanZhang_SLABlockSparseAttention', inputs: { '计算块大小': '64' } },
-  c: { class_type: 'BanZhang_MMH3_Upscale', inputs: { '调度器': 'bong_tangent' } }
+  a: {
+    class_type: 'BanZhang_MMH3_UpscaleParams',
+    inputs: { 放大模型: 'minimax_h3_latent_upscaler_3d_bf16.safetensors', 放大倍数: 1.5, 显存预设: '12 GB' }
+  },
+  b: { class_type: 'BanZhang_SLABlockSparseAttention', inputs: { 计算块大小: '64' } },
+  c: { class_type: 'BanZhang_MMH3_Upscale', inputs: { 调度器: 'bong_tangent' } }
 }
 const adapted6 = adaptTemplateForGpu(JSON.parse(JSON.stringify(tplApi)), gpu6) as typeof tplApi
-ok('显存自适应：6GB 卡把放大模型换成免模型', () => assert.equal(adapted6.a.inputs['放大模型'], '⚡ 最近邻精确（免模型）'))
+ok('显存自适应：6GB 卡把放大模型换成免模型', () =>
+  assert.equal(adapted6.a.inputs['放大模型'], '⚡ 最近邻精确（免模型）')
+)
 ok('显存自适应：6GB 卡保留作者放大倍数(不锁成1)', () => assert.equal(adapted6.a.inputs['放大倍数'], 1.5))
 ok('显存自适应：6GB 卡显存预设降为6GB', () => assert.equal(adapted6.a.inputs['显存预设'], '6 GB'))
 ok('显存自适应：第三方调度器兜底为 beta', () => assert.equal(adapted6.c.inputs['调度器'], 'beta'))
 const adapted12 = adaptTemplateForGpu(JSON.parse(JSON.stringify(tplApi)), gpu12) as typeof tplApi
-ok('显存自适应：12GB 卡不降级模型', () => assert.equal(adapted12.a.inputs['放大模型'], 'minimax_h3_latent_upscaler_3d_bf16.safetensors'))
+ok('显存自适应：12GB 卡不降级模型', () =>
+  assert.equal(adapted12.a.inputs['放大模型'], 'minimax_h3_latent_upscaler_3d_bf16.safetensors')
+)
 
 // ---- 产物选版：H3 三采必须归档「三采」而非「一采」 ----
 ok('选版：视频从一采/二采/三采中选出三采', () => {
@@ -757,24 +930,91 @@ ok('选版：空输入返回空', () => assert.equal(pickFinalMedia([], 'video')
 
 // ---- 角色资产三步流程（千问同模型） ----
 const qTpl = [
-  { id: 't2i', name: 'Qwen-image21-文生图流', kind: 'image', apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' },
-  { id: 'edit', name: '千问图片编辑(全能编辑)', kind: 'image', apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' },
-  { id: 'z', name: '01 Z-Image-Turbo', kind: 'image', apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' }
+  {
+    id: 't2i',
+    name: 'Qwen-image21-文生图流',
+    kind: 'image',
+    apiJson: {},
+    mapping: { version: 1 },
+    createdAt: '',
+    description: ''
+  },
+  {
+    id: 'edit',
+    name: '千问图片编辑(全能编辑)',
+    kind: 'image',
+    apiJson: {},
+    mapping: { version: 1 },
+    createdAt: '',
+    description: ''
+  },
+  {
+    id: 'z',
+    name: '01 Z-Image-Turbo',
+    kind: 'image',
+    apiJson: {},
+    mapping: { version: 1 },
+    createdAt: '',
+    description: ''
+  }
 ]
-const qAsset = { id: 'a', kind: 'character', name: '测试角色', tags: [], description: 'd', prompt: 'p', negative: '', coverFile: null, images: [], versions: [], createdAt: '', updatedAt: '' }
+const qAsset = {
+  id: 'a',
+  kind: 'character',
+  name: '测试角色',
+  tags: [],
+  description: 'd',
+  prompt: 'p',
+  negative: '',
+  coverFile: null,
+  images: [],
+  versions: [],
+  createdAt: '',
+  updatedAt: ''
+}
 // 【20261125 用户指令】千问文生图已用新 25步工作流重新接入，编辑仍删除，只留文生图+四视图
 ok('三步：pickQwenT2ITemplate 选中文生图', () => assert.equal(pickQwenT2ITemplate(qTpl).id, 't2i'))
 ok('三步：千问编辑选择器只认 25 步编辑模板', () => {
   const list = [
-    { id: 'q-edit', name: '千问 Image 2.1 图片编辑（25步）', kind: 'image', apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' },
-    { id: 'q-4v', name: '千问 Image 2.1 角色四视图', kind: 'image', apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' }
+    {
+      id: 'q-edit',
+      name: '千问 Image 2.1 图片编辑（25步）',
+      kind: 'image',
+      apiJson: {},
+      mapping: { version: 1 },
+      createdAt: '',
+      description: ''
+    },
+    {
+      id: 'q-4v',
+      name: '千问 Image 2.1 角色四视图',
+      kind: 'image',
+      apiJson: {},
+      mapping: { version: 1 },
+      createdAt: '',
+      description: ''
+    }
   ]
   assert.equal(pickQwenEditTemplate(list).id, 'q-edit')
   assert.equal(pickQwenEditTemplate(qTpl), undefined, '旧全能编辑模板不应再被选中')
 })
-ok('三步：T2I 不带参考图', () => { const r = buildCharacterT2IInput(qAsset, qTpl); assert.equal(r.templateId, 't2i'); assert.ok(!r.refImages) })
+ok('三步：T2I 不带参考图', () => {
+  const r = buildCharacterT2IInput(qAsset, qTpl)
+  assert.equal(r.templateId, 't2i')
+  assert.ok(!r.refImages)
+})
 ok('三步：四视图用Krea2模板+参考图', () => {
-  const krea = [{ id: 'k4', name: '04-Krea2-角色资产四视图', kind: 'image', apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' }]
+  const krea = [
+    {
+      id: 'k4',
+      name: '04-Krea2-角色资产四视图',
+      kind: 'image',
+      apiJson: {},
+      mapping: { version: 1 },
+      createdAt: '',
+      description: ''
+    }
+  ]
   const r = buildCharacterFourViewInput(qAsset, krea, undefined, 'ref.png')
   assert.equal(r.templateId, 'k4')
   assert.deepEqual(r.refImages, ['ref.png'])
@@ -816,10 +1056,42 @@ ok('文件名：空名兜底', () => assert.equal(sanitizeOutputName(''), 'outpu
 
 // ---- 双引擎 ----
 const engTpl = [
-  { id: 'q-t2i', name: 'Qwen-image21-文生图（25步全质量）', kind: 'image', apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' },
-  { id: 'q-4v', name: '千问 Image 2.1 角色四视图', kind: 'image', apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' },
-  { id: 'k-t2i', name: '02-Krea2-单双采', kind: 'image', apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' },
-  { id: 'k-4v', name: '04-Krea2-角色资产四视图', kind: 'image', apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' }
+  {
+    id: 'q-t2i',
+    name: 'Qwen-image21-文生图（25步全质量）',
+    kind: 'image',
+    apiJson: {},
+    mapping: { version: 1 },
+    createdAt: '',
+    description: ''
+  },
+  {
+    id: 'q-4v',
+    name: '千问 Image 2.1 角色四视图',
+    kind: 'image',
+    apiJson: {},
+    mapping: { version: 1 },
+    createdAt: '',
+    description: ''
+  },
+  {
+    id: 'k-t2i',
+    name: '02-Krea2-单双采',
+    kind: 'image',
+    apiJson: {},
+    mapping: { version: 1 },
+    createdAt: '',
+    description: ''
+  },
+  {
+    id: 'k-4v',
+    name: '04-Krea2-角色资产四视图',
+    kind: 'image',
+    apiJson: {},
+    mapping: { version: 1 },
+    createdAt: '',
+    description: ''
+  }
 ]
 ok('双引擎：Krea2文生图模板选中单双采', () => assert.equal(pickKrea2T2ITemplate(engTpl).id, 'k-t2i'))
 ok('双引擎：Krea2四视图模板选中04', () => assert.equal(pickFourViewTemplate(engTpl).id, 'k-4v'))
@@ -845,8 +1117,14 @@ ok('双引擎：文生图按引擎选模板', () => {
 ok('内置工作流：清单非空且含图片+视频', () => {
   const list = listBuiltinWorkflows()
   assert.ok(list.length >= 1, '内置工作流为空')
-  assert.ok(list.some((w) => w.kind === 'video'), '缺少视频工作流')
-  assert.ok(list.some((w) => w.kind === 'image'), '缺少图片工作流')
+  assert.ok(
+    list.some((w) => w.kind === 'video'),
+    '缺少视频工作流'
+  )
+  assert.ok(
+    list.some((w) => w.kind === 'image'),
+    '缺少图片工作流'
+  )
 })
 ok('内置工作流：能加载工作流内容', () => {
   const list = listBuiltinWorkflows()
@@ -860,37 +1138,103 @@ ok('内置工作流：能加载工作流内容', () => {
 })
 ok('内置工作流：空模板列表时全部补入', () => {
   let seq = 0
-  const added = buildBuiltinTemplates([], (p) => p + (++seq), () => 'now')
+  const added = buildBuiltinTemplates(
+    [],
+    (p) => p + ++seq,
+    () => 'now'
+  )
   assert.equal(added.length, listBuiltinWorkflows().length)
 })
 ok('内置工作流：已存在的同名不重复补', () => {
   const list = listBuiltinWorkflows()
-  const existing = [{ id: 'x', name: list[0].name, kind: list[0].kind, apiJson: {}, mapping: { version: 1 }, createdAt: '' } as never]
-  const added = buildBuiltinTemplates(existing, (p) => p + Math.random(), () => 'now')
+  const existing = [
+    { id: 'x', name: list[0].name, kind: list[0].kind, apiJson: {}, mapping: { version: 1 }, createdAt: '' } as never
+  ]
+  const added = buildBuiltinTemplates(
+    existing,
+    (p) => p + Math.random(),
+    () => 'now'
+  )
   assert.equal(added.length, listBuiltinWorkflows().length - 1)
 })
 
 // ---- 双引擎各自完整的编辑/四视图 ----
 ok('双引擎：Krea2有独立编辑模板', () => {
   const list = [
-    { id: 'k-edit', name: '05-Krea2-图片编辑', kind: 'image' as const, apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' },
-    { id: 'k-4v', name: '04-Krea2-角色资产四视图', kind: 'image' as const, apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' }
+    {
+      id: 'k-edit',
+      name: '05-Krea2-图片编辑',
+      kind: 'image' as const,
+      apiJson: {},
+      mapping: { version: 1 },
+      createdAt: '',
+      description: ''
+    },
+    {
+      id: 'k-4v',
+      name: '04-Krea2-角色资产四视图',
+      kind: 'image' as const,
+      apiJson: {},
+      mapping: { version: 1 },
+      createdAt: '',
+      description: ''
+    }
   ]
   assert.equal(pickKrea2EditTemplate(list).id, 'k-edit', '编辑模板不应选中四视图')
 })
 ok('双引擎：Krea2编辑走Krea2编辑模板(非四视图)', () => {
   const list = [
-    { id: 'k-edit', name: '05-Krea2-图片编辑', kind: 'image' as const, apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' },
-    { id: 'k-4v', name: '04-Krea2-角色资产四视图', kind: 'image' as const, apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' },
-    { id: 'q-edit', name: '千问图片编辑(全能编辑)', kind: 'image' as const, apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' }
+    {
+      id: 'k-edit',
+      name: '05-Krea2-图片编辑',
+      kind: 'image' as const,
+      apiJson: {},
+      mapping: { version: 1 },
+      createdAt: '',
+      description: ''
+    },
+    {
+      id: 'k-4v',
+      name: '04-Krea2-角色资产四视图',
+      kind: 'image' as const,
+      apiJson: {},
+      mapping: { version: 1 },
+      createdAt: '',
+      description: ''
+    },
+    {
+      id: 'q-edit',
+      name: '千问图片编辑(全能编辑)',
+      kind: 'image' as const,
+      apiJson: {},
+      mapping: { version: 1 },
+      createdAt: '',
+      description: ''
+    }
   ]
   const r = buildCharacterEditInput(qAsset, list, undefined, 'ref.png', '加红围巾', 'krea2')
   assert.equal(r.templateId, 'k-edit')
 })
 ok('双引擎：千问编辑走 25步编辑模板', () => {
   const list = [
-    { id: 'q-edit', name: '千问 Image 2.1 图片编辑（25步）', kind: 'image' as const, apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' },
-    { id: 'q-4v', name: '千问 Image 2.1 角色四视图', kind: 'image' as const, apiJson: {}, mapping: { version: 1 }, createdAt: '', description: '' }
+    {
+      id: 'q-edit',
+      name: '千问 Image 2.1 图片编辑（25步）',
+      kind: 'image' as const,
+      apiJson: {},
+      mapping: { version: 1 },
+      createdAt: '',
+      description: ''
+    },
+    {
+      id: 'q-4v',
+      name: '千问 Image 2.1 角色四视图',
+      kind: 'image' as const,
+      apiJson: {},
+      mapping: { version: 1 },
+      createdAt: '',
+      description: ''
+    }
   ]
   const r = buildCharacterEditInput(qAsset, list, undefined, 'ref.png', '加红围巾', 'qwen')
   assert.equal(r.templateId, 'q-edit')
@@ -905,12 +1249,14 @@ ok('四视图：提示词含半身特写+正侧背全身', () => {
 
 // ---- 缺失模型降级 ----
 ok('缺失降级：不存在的LoRA强度置0', () => {
-  const api = { a: { class_type: 'LoraLoaderModelOnly', inputs: { lora_name: 'NOT_EXIST_zzz.safetensors', strength_model: 1 } } }
+  const api = {
+    a: { class_type: 'LoraLoaderModelOnly', inputs: { lora_name: 'NOT_EXIST_zzz.safetensors', strength_model: 1 } }
+  }
   const out = degradeMissingLoras(api, tmp2) as typeof api
   assert.equal(out.a.inputs.strength_model, 0)
 })
 ok('缺失降级：节点包 LoRA文件缺失置空', () => {
-  const api = { a: { class_type: 'BanZhang_LoRA_VramSafe', inputs: { 'LoRA文件': 'NOT_EXIST_yyy.safetensors' } } }
+  const api = { a: { class_type: 'BanZhang_LoRA_VramSafe', inputs: { LoRA文件: 'NOT_EXIST_yyy.safetensors' } } }
   const out = degradeMissingLoras(api, tmp2) as typeof api
   assert.equal(out.a.inputs['LoRA文件'], '')
 })
@@ -944,14 +1290,26 @@ function makeH3Fixture(): Record<string, { class_type: string; inputs: Record<st
         h3_data: JSON.stringify({
           mode: 'ref2va',
           prompt: '',
-          slots: { first: {}, last: {}, images: [{}, {}, {}, {}, {}, {}, {}, {}, {}], videos: [{}, {}, {}], audios: [{}, {}, {}] },
+          slots: {
+            first: {},
+            last: {},
+            images: [{}, {}, {}, {}, {}, {}, {}, {}, {}],
+            videos: [{}, {}, {}],
+            audios: [{}, {}, {}]
+          },
           chain: { name: 'P', clip: 'clip_0001' }
         }),
         prompt_text: '',
         refs: ['507', 0]
       }
     },
-    '507': { class_type: 'CSGlideDeskCS', inputs: { desk_data: JSON.stringify({ chain: { clip: 'clip_0001' }, global: '', segs: {} }), 参考素材: ['257', 0] } }
+    '507': {
+      class_type: 'CSGlideDeskCS',
+      inputs: {
+        desk_data: JSON.stringify({ chain: { clip: 'clip_0001' }, global: '', segs: {} }),
+        参考素材: ['257', 0]
+      }
+    }
   }
 }
 
@@ -1042,11 +1400,19 @@ ok('模板保护：用户改了步数时按新 steps 重算分段步数', () => 
     '506': {
       class_type: 'CSGlideCastCS',
       inputs: {
-        h3_data: JSON.stringify({ mode: 'ref2va', prompt: '', slots: { images: [{}, {}], videos: [{}], audios: [{}] }, chain: { clip: 'clip_0001' } }),
+        h3_data: JSON.stringify({
+          mode: 'ref2va',
+          prompt: '',
+          slots: { images: [{}, {}], videos: [{}], audios: [{}] },
+          chain: { clip: 'clip_0001' }
+        }),
         prompt_text: ''
       }
     },
-    '277': { class_type: 'KSampler', inputs: { seed: 8, steps: 4, cfg: 1, sampler_name: 'euler', scheduler: 'beta', denoise: 1 } },
+    '277': {
+      class_type: 'KSampler',
+      inputs: { seed: 8, steps: 4, cfg: 1, sampler_name: 'euler', scheduler: 'beta', denoise: 1 }
+    },
     '431': { class_type: 'BanZhang_SelfLiftMultiStage', inputs: { 分段步数: '3,3', 级间倍率: 1.5 } }
   }
   const tpl = { id: 't', name: 't', kind: 'video', apiJson: wf, mapping: {} }
@@ -1067,11 +1433,19 @@ ok('模板保护：一采采样参数原样保留(seed8/steps4/cfg1/euler/beta/d
     '506': {
       class_type: 'CSGlideCastCS',
       inputs: {
-        h3_data: JSON.stringify({ mode: 'ref2va', prompt: '', slots: { images: [{}, {}], videos: [{}], audios: [{}] }, chain: { clip: 'clip_0001' } }),
+        h3_data: JSON.stringify({
+          mode: 'ref2va',
+          prompt: '',
+          slots: { images: [{}, {}], videos: [{}], audios: [{}] },
+          chain: { clip: 'clip_0001' }
+        }),
         prompt_text: ''
       }
     },
-    '277': { class_type: 'KSampler', inputs: { seed: 8, steps: 4, cfg: 1, sampler_name: 'euler', scheduler: 'beta', denoise: 1 } }
+    '277': {
+      class_type: 'KSampler',
+      inputs: { seed: 8, steps: 4, cfg: 1, sampler_name: 'euler', scheduler: 'beta', denoise: 1 }
+    }
   }
   const tpl = { id: 't', name: 't', kind: 'video', apiJson: wf, mapping: {} }
   const out = buildWorkflow(tpl as never, {
@@ -1099,7 +1473,12 @@ ok('模板保护：6GB降级保留作者的放大倍数(1.5不被锁成1)', () =
       inputs: { 放大模型: 'minimax_h3_latent_upscaler_3d_bf16.safetensors', 放大倍数: 1.5, 显存预设: '12 GB' }
     }
   }
-  const out = adaptTemplateForGpu(api, { vendor: 'nvidia', name: 'RTX 2060', vramMB: 6144, vramKnown: true }) as typeof api
+  const out = adaptTemplateForGpu(api, {
+    vendor: 'nvidia',
+    name: 'RTX 2060',
+    vramMB: 6144,
+    vramKnown: true
+  }) as typeof api
   assert.equal(out.a.inputs['放大倍数'], 1.5, '放大倍数必须保留作者配的 1.5，不能被锁成 1（否则二采变无意义重采样）')
   assert.equal(out.a.inputs['放大模型'], '⚡ 最近邻精确（免模型）', '大模型应换成免模型避免 OOM')
   assert.equal(out.a.inputs['显存预设'], '6 GB')
@@ -1107,13 +1486,23 @@ ok('模板保护：6GB降级保留作者的放大倍数(1.5不被锁成1)', () =
 
 ok('模板保护：第三方调度器 bong_tangent 兜底为 beta(不是 simple)', () => {
   const api = { a: { class_type: 'BanZhang_MMH3_Upscale', inputs: { 调度器: 'bong_tangent', 步数: 2 } } }
-  const out = adaptTemplateForGpu(api, { vendor: 'nvidia', name: 'RTX 2060', vramMB: 6144, vramKnown: true }) as typeof api
+  const out = adaptTemplateForGpu(api, {
+    vendor: 'nvidia',
+    name: 'RTX 2060',
+    vramMB: 6144,
+    vramKnown: true
+  }) as typeof api
   assert.equal(out.a.inputs['调度器'], 'beta', 'bong_tangent 是 beta 类曲线，应映射到 beta 而非 simple')
 })
 
 ok('模板保护：标准调度器不被改写', () => {
   const api = { a: { class_type: 'BanZhang_MMH3_Upscale', inputs: { 调度器: 'beta' } } }
-  const out = adaptTemplateForGpu(api, { vendor: 'nvidia', name: 'RTX 2060', vramMB: 6144, vramKnown: true }) as typeof api
+  const out = adaptTemplateForGpu(api, {
+    vendor: 'nvidia',
+    name: 'RTX 2060',
+    vramMB: 6144,
+    vramKnown: true
+  }) as typeof api
   assert.equal(out.a.inputs['调度器'], 'beta')
 })
 
@@ -1124,7 +1513,12 @@ ok('模板保护：显存充足时保留真放大模型且预设按实际显存�
       inputs: { 放大模型: 'minimax_h3_latent_upscaler_3d_bf16.safetensors', 放大倍数: 1.5, 显存预设: '12 GB' }
     }
   }
-  const out = adaptTemplateForGpu(api, { vendor: 'nvidia', name: 'RTX 4090', vramMB: 24576, vramKnown: true }) as typeof api
+  const out = adaptTemplateForGpu(api, {
+    vendor: 'nvidia',
+    name: 'RTX 4090',
+    vramMB: 24576,
+    vramKnown: true
+  }) as typeof api
   assert.equal(out.a.inputs['放大模型'], 'minimax_h3_latent_upscaler_3d_bf16.safetensors', '24GB 应保留真放大模型')
   assert.equal(out.a.inputs['放大倍数'], 1.5)
   assert.equal(out.a.inputs['显存预设'], '24 GB', '预设按实际显存动态升到 24 GB')
@@ -1145,7 +1539,12 @@ ok('三采：参数与二采独立(三采倍数1/6GB/预显影0, 二采1.5/12GB/
     }
   }
   // 6GB 机器：二采倍数必须保持 1.5，三采保持 1
-  const out = adaptTemplateForGpu(api, { vendor: 'nvidia', name: 'RTX 2060', vramMB: 6144, vramKnown: true }) as typeof api
+  const out = adaptTemplateForGpu(api, {
+    vendor: 'nvidia',
+    name: 'RTX 2060',
+    vramMB: 6144,
+    vramKnown: true
+  }) as typeof api
   assert.equal(out.two.inputs['放大倍数'], 1.5, '二采应保持 1.5')
   assert.equal(out.three.inputs['放大倍数'], 1, '三采应保持 1')
   assert.equal(out.two.inputs['预显影步数'], 1)
@@ -1155,10 +1554,21 @@ ok('三采：参数与二采独立(三采倍数1/6GB/预显影0, 二采1.5/12GB/
 
 ok('三采：放大节点去噪强度各自保留(二采0.5/三采0.45)', () => {
   const api = {
-    two: { class_type: 'BanZhang_MMH3_Upscale', inputs: { 去噪强度: 0.5, 步数: 2, 采样器: 'euler', 调度器: 'bong_tangent' } },
-    three: { class_type: 'BanZhang_MMH3_Upscale', inputs: { 去噪强度: 0.45, 步数: 2, 采样器: 'euler', 调度器: 'bong_tangent' } }
+    two: {
+      class_type: 'BanZhang_MMH3_Upscale',
+      inputs: { 去噪强度: 0.5, 步数: 2, 采样器: 'euler', 调度器: 'bong_tangent' }
+    },
+    three: {
+      class_type: 'BanZhang_MMH3_Upscale',
+      inputs: { 去噪强度: 0.45, 步数: 2, 采样器: 'euler', 调度器: 'bong_tangent' }
+    }
   }
-  const out = adaptTemplateForGpu(api, { vendor: 'nvidia', name: 'RTX 2060', vramMB: 6144, vramKnown: true }) as typeof api
+  const out = adaptTemplateForGpu(api, {
+    vendor: 'nvidia',
+    name: 'RTX 2060',
+    vramMB: 6144,
+    vramKnown: true
+  }) as typeof api
   assert.equal(out.two.inputs['去噪强度'], 0.5, '二采去噪 0.5')
   assert.equal(out.three.inputs['去噪强度'], 0.45, '三采去噪 0.45')
   assert.equal(out.two.inputs['调度器'], 'beta')
@@ -1185,7 +1595,12 @@ ok('超分：RTX超分节点参数保留(档位/倍数/精度不被改写)', () 
       }
     }
   }
-  const out = adaptTemplateForGpu(api, { vendor: 'nvidia', name: 'RTX 2060', vramMB: 6144, vramKnown: true }) as typeof api
+  const out = adaptTemplateForGpu(api, {
+    vendor: 'nvidia',
+    name: 'RTX 2060',
+    vramMB: 6144,
+    vramKnown: true
+  }) as typeof api
   assert.equal(out.sup.inputs['处理档位'], '常规放大·极致', '档位不能被降级逻辑改写')
   assert.equal(out.sup.inputs['放大倍数'], 2, '倍数保持 2')
   assert.equal(out.sup.inputs['像素精度'], '10位(更精细)')
@@ -1208,7 +1623,12 @@ ok('超分：buildWorkflow 后超分节点完整保留', () => {
     '506': {
       class_type: 'CSGlideCastCS',
       inputs: {
-        h3_data: JSON.stringify({ mode: 'ref2va', prompt: '', slots: { images: [{}, {}], videos: [{}], audios: [{}] }, chain: { clip: 'clip_0001' } }),
+        h3_data: JSON.stringify({
+          mode: 'ref2va',
+          prompt: '',
+          slots: { images: [{}, {}], videos: [{}], audios: [{}] },
+          chain: { clip: 'clip_0001' }
+        }),
         prompt_text: ''
       }
     },
@@ -1226,7 +1646,11 @@ ok('超分：buildWorkflow 后超分节点完整保留', () => {
 })
 
 // ---- SelfLift 分段步数硬约束（合计不能超过 KSampler steps）----
-function segSum(out: Record<string, { class_type: string; inputs: Record<string, unknown> }>): { steps: number; seg: string; sum: number } {
+function segSum(out: Record<string, { class_type: string; inputs: Record<string, unknown> }>): {
+  steps: number
+  seg: string
+  sum: number
+} {
   let steps = 0
   for (const n of Object.values(out)) {
     if (String(n.class_type) === 'KSampler' && typeof n.inputs.steps === 'number') {
@@ -1248,26 +1672,33 @@ function makeSegFixture(segValue: string, steps: number) {
     '506': {
       class_type: 'CSGlideCastCS',
       inputs: {
-        h3_data: JSON.stringify({ mode: 'ref2va', prompt: '', slots: { images: [{}, {}], videos: [{}], audios: [{}] }, chain: { clip: 'clip_0001' } }),
+        h3_data: JSON.stringify({
+          mode: 'ref2va',
+          prompt: '',
+          slots: { images: [{}, {}], videos: [{}], audios: [{}] },
+          chain: { clip: 'clip_0001' }
+        }),
         prompt_text: ''
       }
     },
-    '277': { class_type: 'KSampler', inputs: { seed: 8, steps, cfg: 1, sampler_name: 'euler', scheduler: 'beta', denoise: 1 } },
+    '277': {
+      class_type: 'KSampler',
+      inputs: { seed: 8, steps, cfg: 1, sampler_name: 'euler', scheduler: 'beta', denoise: 1 }
+    },
     '431': { class_type: 'BanZhang_SelfLiftMultiStage', inputs: { 分段步数: segValue } }
   }
 }
 
-
 ok('SelfLift：分段步数合计未超限时保留作者原配(3,3 + steps8 保持)', () => {
   const tpl = { id: 't', name: 't', kind: 'video', apiJson: makeSegFixture('3,3', 8), mapping: {} }
-  const out = buildWorkflow(tpl as never, { positive: 'p', mode: 'ref2va', steps: 8 }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>
+  const out = buildWorkflow(tpl as never, { positive: 'p', mode: 'ref2va', steps: 8 }) as Record<
+    string,
+    { class_type: string; inputs: Record<string, unknown> }
+  >
   const r = segSum(out)
   assert.equal(r.seg, '3,3', 'steps=8 时 3,3 合法，应保留')
   assert.ok(r.sum <= r.steps)
 })
-
-
-
 
 // ---- 显存预设动态分档 ----
 ok('显存分档：pickVramPreset 按实际显存映射到节点支持的档位', () => {
@@ -1285,9 +1716,17 @@ ok('显存分档：pickVramPreset 按实际显存映射到节点支持的档位'
 
 ok('显存分档：6GB 卡自动用 6 GB 预设(不是硬编码)', () => {
   const api = {
-    p: { class_type: 'BanZhang_MMH3_UpscaleParams', inputs: { 放大模型: 'minimax_h3_latent_upscaler_3d_bf16.safetensors', 放大倍数: 1.5, 显存预设: '12 GB' } }
+    p: {
+      class_type: 'BanZhang_MMH3_UpscaleParams',
+      inputs: { 放大模型: 'minimax_h3_latent_upscaler_3d_bf16.safetensors', 放大倍数: 1.5, 显存预设: '12 GB' }
+    }
   }
-  const out = adaptTemplateForGpu(api, { vendor: 'nvidia', name: 'RTX 2060', vramMB: 6144, vramKnown: true }) as typeof api
+  const out = adaptTemplateForGpu(api, {
+    vendor: 'nvidia',
+    name: 'RTX 2060',
+    vramMB: 6144,
+    vramKnown: true
+  }) as typeof api
   assert.equal(out.p.inputs['显存预设'], '6 GB')
   assert.equal(out.p.inputs['放大模型'], '⚡ 最近邻精确（免模型）', '6GB 应降级为免模型')
   assert.equal(out.p.inputs['放大倍数'], 1.5, '倍数必须保留')
@@ -1295,10 +1734,18 @@ ok('显存分档：6GB 卡自动用 6 GB 预设(不是硬编码)', () => {
 
 ok('显存分档：12GB 卡用 12 GB 预设 + 真放大模型 + 计算块64', () => {
   const api = {
-    p: { class_type: 'BanZhang_MMH3_UpscaleParams', inputs: { 放大模型: '⚡ 最近邻精确（免模型）', 放大倍数: 1.5, 显存预设: '6 GB' } },
+    p: {
+      class_type: 'BanZhang_MMH3_UpscaleParams',
+      inputs: { 放大模型: '⚡ 最近邻精确（免模型）', 放大倍数: 1.5, 显存预设: '6 GB' }
+    },
     s: { class_type: 'BanZhang_SLABlockSparseAttention', inputs: { 计算块大小: '32' } }
   }
-  const out = adaptTemplateForGpu(api, { vendor: 'nvidia', name: 'RTX 3060', vramMB: 12288, vramKnown: true }) as typeof api
+  const out = adaptTemplateForGpu(api, {
+    vendor: 'nvidia',
+    name: 'RTX 3060',
+    vramMB: 12288,
+    vramKnown: true
+  }) as typeof api
   assert.equal(out.p.inputs['显存预设'], '12 GB')
   assert.equal(out.p.inputs['放大模型'], 'minimax_h3_latent_upscaler_3d_bf16.safetensors', '12GB 应用真模型')
   assert.equal(out.s.inputs['计算块大小'], '64', '高显存恢复计算块 64')
@@ -1309,14 +1756,29 @@ ok('显存分档：H3省显存档位与SelfLift分块按显存调整', () => {
     m: { class_type: 'BanZhang_H3MemoryOptimizer', inputs: { 省显存档位: '① 关（最快，不省显存）' } },
     s: { class_type: 'BanZhang_SelfLiftMultiStage', inputs: { token分块大小: 4096, 权重缓存预算: 4 } }
   })
-  const g6 = adaptTemplateForGpu(make(), { vendor: 'nvidia', name: 'RTX 2060', vramMB: 6144, vramKnown: true }) as ReturnType<typeof make>
+  const g6 = adaptTemplateForGpu(make(), {
+    vendor: 'nvidia',
+    name: 'RTX 2060',
+    vramMB: 6144,
+    vramKnown: true
+  }) as ReturnType<typeof make>
   assert.equal(g6.m.inputs['省显存档位'], '③ 强力（省得多，画面基本不变）')
   assert.equal(g6.s.inputs['token分块大小'], 1024)
   assert.equal(g6.s.inputs['权重缓存预算'], 1)
-  const g8 = adaptTemplateForGpu(make(), { vendor: 'nvidia', name: 'RTX 4060', vramMB: 8192, vramKnown: true }) as ReturnType<typeof make>
+  const g8 = adaptTemplateForGpu(make(), {
+    vendor: 'nvidia',
+    name: 'RTX 4060',
+    vramMB: 8192,
+    vramKnown: true
+  }) as ReturnType<typeof make>
   assert.equal(g8.m.inputs['省显存档位'], '② 轻度（省一点，画面完全不变）')
   assert.equal(g8.s.inputs['token分块大小'], 2048)
-  const g24 = adaptTemplateForGpu(make(), { vendor: 'nvidia', name: 'RTX 4090', vramMB: 24576, vramKnown: true }) as ReturnType<typeof make>
+  const g24 = adaptTemplateForGpu(make(), {
+    vendor: 'nvidia',
+    name: 'RTX 4090',
+    vramMB: 24576,
+    vramKnown: true
+  }) as ReturnType<typeof make>
   assert.equal(g24.m.inputs['省显存档位'], '① 关（最快，不省显存）')
   assert.equal(g24.s.inputs['token分块大小'], 8192)
   assert.equal(g24.s.inputs['权重缓存预算'], 8)
@@ -1324,7 +1786,10 @@ ok('显存分档：H3省显存档位与SelfLift分块按显存调整', () => {
 
 ok('显存分档：显存未知时完全不动模板', () => {
   const api = {
-    p: { class_type: 'BanZhang_MMH3_UpscaleParams', inputs: { 放大模型: 'minimax_h3_latent_upscaler_3d_bf16.safetensors', 显存预设: '12 GB' } }
+    p: {
+      class_type: 'BanZhang_MMH3_UpscaleParams',
+      inputs: { 放大模型: 'minimax_h3_latent_upscaler_3d_bf16.safetensors', 显存预设: '12 GB' }
+    }
   }
   const out = adaptTemplateForGpu(api, { vendor: 'nvidia', name: '?', vramMB: 0, vramKnown: false }) as typeof api
   assert.equal(out.p.inputs['显存预设'], '12 GB', '未知显存保留作者原配')
@@ -1337,7 +1802,12 @@ function makeAliasFixture(): Record<string, { class_type: string; inputs: Record
     '506': {
       class_type: 'CSGlideCastCS',
       inputs: {
-        h3_data: JSON.stringify({ mode: 'ref2va', prompt: '', slots: { images: [{}, {}], videos: [{}], audios: [{}] }, chain: { clip: 'clip_0001' } }),
+        h3_data: JSON.stringify({
+          mode: 'ref2va',
+          prompt: '',
+          slots: { images: [{}, {}], videos: [{}], audios: [{}] },
+          chain: { clip: 'clip_0001' }
+        }),
         prompt_text: ''
       }
     }
@@ -1346,21 +1816,31 @@ function makeAliasFixture(): Record<string, { class_type: string; inputs: Record
 
 ok('文案台：别名模式开启时 h3_data.alias=true', () => {
   const tpl = { id: 't', name: 't', kind: 'video', apiJson: makeAliasFixture(), mapping: {} }
-  const out = buildWorkflow(tpl as never, { positive: '安吉拉走进操纵室', mode: 'ref2va', h3: { mode: 'ref2va', alias: true } }) as ReturnType<typeof makeAliasFixture>
+  const out = buildWorkflow(tpl as never, {
+    positive: '安吉拉走进操纵室',
+    mode: 'ref2va',
+    h3: { mode: 'ref2va', alias: true }
+  }) as ReturnType<typeof makeAliasFixture>
   const h3 = JSON.parse(String(out['506'].inputs.h3_data))
   assert.equal(h3.alias, true)
 })
 
 ok('文案台：别名模式关闭时 h3_data.alias=false', () => {
   const tpl = { id: 't', name: 't', kind: 'video', apiJson: makeAliasFixture(), mapping: {} }
-  const out = buildWorkflow(tpl as never, { positive: 'p', mode: 'ref2va', h3: { mode: 'ref2va', alias: false } }) as ReturnType<typeof makeAliasFixture>
+  const out = buildWorkflow(tpl as never, {
+    positive: 'p',
+    mode: 'ref2va',
+    h3: { mode: 'ref2va', alias: false }
+  }) as ReturnType<typeof makeAliasFixture>
   const h3 = JSON.parse(String(out['506'].inputs.h3_data))
   assert.equal(h3.alias, false, '关闭别名时必须显式写 false，H3 才只认显式 @图片N')
 })
 
 ok('文案台：未传 alias 时默认开启', () => {
   const tpl = { id: 't', name: 't', kind: 'video', apiJson: makeAliasFixture(), mapping: {} }
-  const out = buildWorkflow(tpl as never, { positive: 'p', mode: 'ref2va', h3: { mode: 'ref2va' } }) as ReturnType<typeof makeAliasFixture>
+  const out = buildWorkflow(tpl as never, { positive: 'p', mode: 'ref2va', h3: { mode: 'ref2va' } }) as ReturnType<
+    typeof makeAliasFixture
+  >
   const h3 = JSON.parse(String(out['506'].inputs.h3_data))
   assert.equal(h3.alias, true, '默认开启别名，保证写角色名就能绑定参考图')
 })
@@ -1372,7 +1852,11 @@ ok('契约：三份 JSON 都能反序列化且段身份统一 clip_XXXX', () => 
     chain: { name: '测试片', clip: 'clip_0003', shot: 'shot-x' },
     globalPrompt: '冷调赛博都市',
     segmentPrompt: '@图片1 推门而入',
-    width: 928, height: 544, ratio: '16:9', frames: 243, mode: 'ref2va'
+    width: 928,
+    height: 544,
+    ratio: '16:9',
+    frames: 243,
+    mode: 'ref2va'
   })
   const rack = JSON.parse(c.rackJson)
   const desk = JSON.parse(c.deskJson)
@@ -1386,8 +1870,13 @@ ok('契约：三份 JSON 都能反序列化且段身份统一 clip_XXXX', () => 
 ok('契约：width/height/length 显式写全，不依赖后端默认值', () => {
   const c = buildSegmentContracts({
     chain: { name: 'p', clip: 'clip_0001' },
-    globalPrompt: '', segmentPrompt: 'p',
-    width: 720, height: 1280, ratio: '9:16', frames: 391, mode: 'ref2va'
+    globalPrompt: '',
+    segmentPrompt: 'p',
+    width: 720,
+    height: 1280,
+    ratio: '9:16',
+    frames: 391,
+    mode: 'ref2va'
   })
   assert.equal(c.h3.width, 720)
   assert.equal(c.h3.height, 1280)
@@ -1397,8 +1886,14 @@ ok('契约：width/height/length 显式写全，不依赖后端默认值', () =>
 
 ok('契约：alias 三态——显式 false 才关，undefined 默认开', () => {
   const base = {
-    chain: { name: 'p', clip: 'clip_0001' }, globalPrompt: '', segmentPrompt: 'p',
-    width: 576, height: 320, ratio: '16:9', frames: 243, mode: 'ref2va' as const
+    chain: { name: 'p', clip: 'clip_0001' },
+    globalPrompt: '',
+    segmentPrompt: 'p',
+    width: 576,
+    height: 320,
+    ratio: '16:9',
+    frames: 243,
+    mode: 'ref2va' as const
   }
   const off = buildSegmentContracts({ ...base, alias: false })
   const on = buildSegmentContracts({ ...base })
@@ -1414,8 +1909,15 @@ ok('契约：参考图写进 rack+cast 槽位，称呼进 alias，first/last 取
   assert.deepEqual(slots[0].alias, ['小明'])
   assert.deepEqual(slots[1].alias, ['小红'])
   const c = buildSegmentContracts({
-    chain: { name: 'p', clip: 'clip_0001' }, globalPrompt: '', segmentPrompt: '@图片1 与 @图片2',
-    width: 576, height: 320, ratio: '16:9', frames: 243, mode: 'ref2va', images: slots
+    chain: { name: 'p', clip: 'clip_0001' },
+    globalPrompt: '',
+    segmentPrompt: '@图片1 与 @图片2',
+    width: 576,
+    height: 320,
+    ratio: '16:9',
+    frames: 243,
+    mode: 'ref2va',
+    images: slots
   })
   assert.equal(c.h3.slots.images[0].file, 'a.png')
   assert.equal(c.h3.slots.images[1].file, 'b.png')
@@ -1425,14 +1927,14 @@ ok('契约：参考图写进 rack+cast 槽位，称呼进 alias，first/last 取
 })
 
 function rackImages(json: string): { file?: string; alias?: string[] }[] {
-  return (JSON.parse(json).slots.images) as { file?: string; alias?: string[] }[]
+  return JSON.parse(json).slots.images as { file?: string; alias?: string[] }[]
 }
 
 /* ===== 节点级参数注入（工作流节点包 B 类节点）===== */
 
 ok('节点参数：改动的值写进对应节点，字段名逐字对齐', () => {
   const wf = {
-    sla: { class_type: 'BanZhang_SLABlockSparseAttention', inputs: { '省多少计算': 95, '计算块大小': '64' } },
+    sla: { class_type: 'BanZhang_SLABlockSparseAttention', inputs: { 省多少计算: 95, 计算块大小: '64' } },
     sigma: { class_type: 'MiniMaxH3SigmaShift', inputs: { shift_video: 12, shift_audio: 3 } },
     vc: { class_type: 'banzhangVideoCombine', inputs: { '⏱️ 帧率': 24, '🏷️ 文件前缀': '三采' } }
   }
@@ -1453,8 +1955,8 @@ ok('节点参数：改动的值写进对应节点，字段名逐字对齐', () =
 
 ok('节点参数：保持默认值时不写，保留显存自动适配结果', () => {
   const wf = {
-    sla: { class_type: 'BanZhang_SLABlockSparseAttention', inputs: { '计算块大小': '32' } }, // 低显存自动适配成 32
-    mem: { class_type: 'BanZhang_H3MemoryOptimizer', inputs: { '省显存档位': '③ 强力（省得多，画面基本不变）' } }
+    sla: { class_type: 'BanZhang_SLABlockSparseAttention', inputs: { 计算块大小: '32' } }, // 低显存自动适配成 32
+    mem: { class_type: 'BanZhang_H3MemoryOptimizer', inputs: { 省显存档位: '③ 强力（省得多，画面基本不变）' } }
   }
   // 全默认参数（用户没碰过）→ 一行都不写，自动适配的 32 / 强力档保留
   applyNodeParams(wf, freshNodeParams())
@@ -1464,7 +1966,7 @@ ok('节点参数：保持默认值时不写，保留显存自动适配结果', (
 
 ok('节点参数：SLA 关闭时省多少计算写 0；LoRA 多挂载写 LoRA配置 JSON', () => {
   const wf = {
-    sla: { class_type: 'BanZhang_SLABlockSparseAttention', inputs: { '省多少计算': 95 } },
+    sla: { class_type: 'BanZhang_SLABlockSparseAttention', inputs: { 省多少计算: 95 } },
     lora: { class_type: 'BanZhang_LoRA_VramSafe', inputs: {} }
   }
   const np = freshNodeParams()
@@ -1485,7 +1987,10 @@ ok('节点参数：SLA 关闭时省多少计算写 0；LoRA 多挂载写 LoRA配
 ok('节点参数：读出回填与注入往返一致', () => {
   const wf = {
     sigma: { class_type: 'MiniMaxH3SigmaShift', inputs: { shift_video: 18, shift_audio: 5 } },
-    vc: { class_type: 'banzhangVideoCombine', inputs: { '⏱️ 帧率': 30, '📼 视频格式': 'GIF (动图)', '💾 保存元数据': false } }
+    vc: {
+      class_type: 'banzhangVideoCombine',
+      inputs: { '⏱️ 帧率': 30, '📼 视频格式': 'GIF (动图)', '💾 保存元数据': false }
+    }
   }
   const read = readNodeParams(wf)
   assert.equal(read.sigma?.shiftVideo, 18)
@@ -1560,10 +2065,10 @@ ok('导演台：@标签编号规则（图片→视频→音频）', () => {
   s.images[2] = { file: 'c.png' }
   s.videos[0] = { file: 'v.mp4', audio: true }
   s.audios[0] = { file: 'm.mp3' }
-  assert.deepEqual(presentationOrder(s, 'ref2va').map((r) => r.token + '→' + r.tag), [
-    '@图片1→<Picture 1>', '@图片3→<Picture 2>',
-    '@视频音频1→<Audio 1>', '@视频1→<Video 1>', '@音频1→<Audio 2>'
-  ])
+  assert.deepEqual(
+    presentationOrder(s, 'ref2va').map((r) => r.token + '→' + r.tag),
+    ['@图片1→<Picture 1>', '@图片3→<Picture 2>', '@视频音频1→<Audio 1>', '@视频1→<Video 1>', '@音频1→<Audio 2>']
+  )
 })
 
 ok('导演台：帧数必须落在 17k+5 网格', () => {
@@ -1576,7 +2081,9 @@ ok('导演台：帧数必须落在 17k+5 网格', () => {
 ok('文案台：global 只存片子级，本段进 segs（不再重复拼接）', () => {
   const tpl = { id: 't', name: 't', kind: 'video', apiJson: makeAliasFixture(), mapping: {} }
   const out = buildWorkflow(tpl as never, {
-    positive: '本段动作', globalPrompt: '全片风格', mode: 'ref2va',
+    positive: '本段动作',
+    globalPrompt: '全片风格',
+    mode: 'ref2va',
     h3: { mode: 'ref2va', alias: true }
   }) as ReturnType<typeof makeAliasFixture>
   const h3 = JSON.parse(String(out['506'].inputs.h3_data))
@@ -1585,21 +2092,57 @@ ok('文案台：global 只存片子级，本段进 segs（不再重复拼接）'
 
 ok('工程包往返：导出再导入，媒体文件完整还原', async () => {
   const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'jxgf-arc-'))
-  const md = path.join(tmp, 'media'); await fsp.mkdir(md, { recursive: true })
-  const a = path.join(md, '角色A.png'); const b = path.join(md, '成片.mp4')
-  await fsp.writeFile(a, 'AAAA'); await fsp.writeFile(b, 'BBBB')
+  const md = path.join(tmp, 'media')
+  await fsp.mkdir(md, { recursive: true })
+  const a = path.join(md, '角色A.png')
+  const b = path.join(md, '成片.mp4')
+  await fsp.writeFile(a, 'AAAA')
+  await fsp.writeFile(b, 'BBBB')
   const proj = {
-    schema: 1, id: 'p1', name: '往返测试', createdAt: '', updatedAt: '',
-    settings: { comfy: { host: '127.0.0.1', port: 8188, protocol: 'http' }, aspect: '16:9', style: '', autoRetry: 1, retryDelaySec: 5, activeScriptId: null, presetId: 'p' },
-    scripts: [], episodes: [], scenes: [], templates: [],
-    shots: [{ id: 's1', outputs: [{ id: 'o1', file: b, kind: 'video', status: 'done', progress: 100, createdAt: '' }] }],
-    assets: [{ id: 'a1', kind: 'character', name: 'A', tags: [], description: '', prompt: '', negative: '', coverFile: a, images: [a], versions: [], createdAt: '', updatedAt: '' }]
+    schema: 1,
+    id: 'p1',
+    name: '往返测试',
+    createdAt: '',
+    updatedAt: '',
+    settings: {
+      comfy: { host: '127.0.0.1', port: 8188, protocol: 'http' },
+      aspect: '16:9',
+      style: '',
+      autoRetry: 1,
+      retryDelaySec: 5,
+      activeScriptId: null,
+      presetId: 'p'
+    },
+    scripts: [],
+    episodes: [],
+    scenes: [],
+    templates: [],
+    shots: [
+      { id: 's1', outputs: [{ id: 'o1', file: b, kind: 'video', status: 'done', progress: 100, createdAt: '' }] }
+    ],
+    assets: [
+      {
+        id: 'a1',
+        kind: 'character',
+        name: 'A',
+        tags: [],
+        description: '',
+        prompt: '',
+        negative: '',
+        coverFile: a,
+        images: [a],
+        versions: [],
+        createdAt: '',
+        updatedAt: ''
+      }
+    ]
   }
   assert.equal(collectProjectFiles(proj).length, 2, '两个媒体文件都要被收集到')
   const zip = path.join(tmp, 'x.jxproj')
   const r = await exportProjectToFile(proj as never, zip)
   assert.equal(r.mediaCount, 2)
-  const pdir = path.join(tmp, 'projects'); await fsp.mkdir(pdir, { recursive: true })
+  const pdir = path.join(tmp, 'projects')
+  await fsp.mkdir(pdir, { recursive: true })
   const imp = await importProjectFromFile(zip, pdir, ['往返测试'])
   assert.equal(imp.mediaCount, 2, '导入要把媒体一起还原')
   const p2 = imp.project as never as typeof proj
@@ -1611,13 +2154,29 @@ ok('工程包往返：导出再导入，媒体文件完整还原', async () => {
 
 ok('随机种子必须真正写进采样器（否则 ComfyUI 全命中缓存，拿回旧图）', () => {
   const api = {
-    '1': { class_type: 'KSampler', inputs: { seed: 0, steps: 4, cfg: 1, sampler_name: 'euler', scheduler: 'simple', model: ['2', 0], positive: ['3', 0], negative: ['4', 0], latent_image: ['5', 0] } },
+    '1': {
+      class_type: 'KSampler',
+      inputs: {
+        seed: 0,
+        steps: 4,
+        cfg: 1,
+        sampler_name: 'euler',
+        scheduler: 'simple',
+        model: ['2', 0],
+        positive: ['3', 0],
+        negative: ['4', 0],
+        latent_image: ['5', 0]
+      }
+    },
     '2': { class_type: 'KSamplerAdvanced', inputs: { noise_seed: 0, steps: 4 } },
     '5': { class_type: 'EmptyLatentImage', inputs: { width: 512, height: 512, batch_size: 1 } }
   }
   const tpl = { id: 't', name: 't', kind: 'image', apiJson: api } as never
   for (const seed of [111111, 987654321]) {
-    const wf = buildWorkflow(tpl, { positive: 'x', width: 1024, height: 1024, seed }) as Record<string, { inputs: Record<string, unknown> }>
+    const wf = buildWorkflow(tpl, { positive: 'x', width: 1024, height: 1024, seed }) as Record<
+      string,
+      { inputs: Record<string, unknown> }
+    >
     assert.equal(wf['1'].inputs.seed, seed, 'KSampler.seed 必须写成传入的种子')
     assert.equal(wf['2'].inputs.noise_seed, seed, 'KSamplerAdvanced 用的是 noise_seed，也必须写')
     assert.equal(wf['5'].inputs.width, 1024, '画布参数照常注入')
@@ -1628,11 +2187,27 @@ ok('随机种子必须真正写进采样器（否则 ComfyUI 全命中缓存，�
 })
 
 ok('千问 prompt_text 空串不能再覆盖面板提示词', () => {
-  const qwen = { prompt: '旧提示词', negative_prompt: '', canvas: { w: 512, h: 512 }, canvas_from_ref: false, ref_long: 1024, ref_cap: 1024, alias: true, rewrite: false, rewrite_system: '', rewrite_max_length: 512 }
-  const api = { '284': { class_type: 'CSGlideImageCastCS', inputs: { qwen_data: JSON.stringify(qwen), prompt_text: '' } } }
+  const qwen = {
+    prompt: '旧提示词',
+    negative_prompt: '',
+    canvas: { w: 512, h: 512 },
+    canvas_from_ref: false,
+    ref_long: 1024,
+    ref_cap: 1024,
+    alias: true,
+    rewrite: false,
+    rewrite_system: '',
+    rewrite_max_length: 512
+  }
+  const api = {
+    '284': { class_type: 'CSGlideImageCastCS', inputs: { qwen_data: JSON.stringify(qwen), prompt_text: '' } }
+  }
   const tpl = { id: 't', name: '千问', kind: 'image', apiJson: api } as never
   const want = '一个银色短发的女战士，站在雪地里'
-  const wf = buildWorkflow(tpl, { positive: want, width: 1024, height: 1024, seed: 1 }) as Record<string, { inputs: Record<string, unknown> }>
+  const wf = buildWorkflow(tpl, { positive: want, width: 1024, height: 1024, seed: 1 }) as Record<
+    string,
+    { inputs: Record<string, unknown> }
+  >
   const q = JSON.parse(String(wf['284'].inputs.qwen_data))
   assert.equal(q.prompt, want, 'qwen_data.prompt 必须是用户提示词')
   assert.equal(wf['284'].inputs.prompt_text, want, 'prompt_text 不能留空串——节点会把面板提示词覆盖成空')
@@ -1646,52 +2221,83 @@ const upscaleModeTpl = {
   description: '',
   apiJson: {
     '1': { class_type: 'CSGlideCastCS', inputs: { h3_data: '{"mode":"t2v","width":576,"height":320,"length":22}' } },
-    '2': { class_type: 'BanZhang_MMH3_UpscaleParams', inputs: { 放大模式: '按倍数', 放大倍数: 1, 目标宽度: 1280, 目标高度: 704, 每块帧数: 107, 重叠帧数: 22 } },
+    '2': {
+      class_type: 'BanZhang_MMH3_UpscaleParams',
+      inputs: { 放大模式: '按倍数', 放大倍数: 1, 目标宽度: 1280, 目标高度: 704, 每块帧数: 107, 重叠帧数: 22 }
+    },
     '3': { class_type: 'BanZhang_ImageHiResUpscale', inputs: { 放大模式: '按倍数', 放大倍数: 2 } }
   },
   mapping: { version: 1 },
   createdAt: new Date().toISOString()
 }
-const upSettings = (mode: string, enabled = true): never => ({
-  enabled,
-  mode,
-  scale: 2,
-  targetWidth: 1280,
-  targetHeight: 704,
-  steps: 2,
-  denoise: 0.45,
-  audioDenoise: 0.3,
-  sampler: 'euler',
-  scheduler: 'simple',
-  tileFrames: 107,
-  overlapFrames: 22
-}) as never
+const upSettings = (mode: string, enabled = true): never =>
+  ({
+    enabled,
+    mode,
+    scale: 2,
+    targetWidth: 1280,
+    targetHeight: 704,
+    steps: 2,
+    denoise: 0.45,
+    audioDenoise: 0.3,
+    sampler: 'euler',
+    scheduler: 'simple',
+    tileFrames: 107,
+    overlapFrames: 22
+  }) as never
 
 ok('放大重绘启用+默认模式：注入的「放大模式」必须落在节点白名单内', () => {
-  const wf = buildWorkflow(upscaleModeTpl, { upscale: upSettings('倍数') }) as Record<string, { inputs: Record<string, unknown> }>
+  const wf = buildWorkflow(upscaleModeTpl, { upscale: upSettings('倍数') }) as Record<
+    string,
+    { inputs: Record<string, unknown> }
+  >
   const mode = String(wf['2'].inputs['放大模式'])
-  assert.ok((NODE_UPSCALE_MODES as readonly string[]).includes(mode), `放大模式「${mode}」不在节点白名单 ${NODE_UPSCALE_MODES.join('/')} 内，节点会 KeyError`)
+  assert.ok(
+    (NODE_UPSCALE_MODES as readonly string[]).includes(mode),
+    `放大模式「${mode}」不在节点白名单 ${NODE_UPSCALE_MODES.join('/')} 内，节点会 KeyError`
+  )
   assert.equal(mode, '按倍数', "软件枚举 '倍数' 必须翻译成节点认的 '按倍数'")
   assert.equal(String(wf['3'].inputs['放大模式']), '按倍数', '图片高清放大节点同样不能漏出脏值')
 })
 
 ok('放大模式：目标尺寸 / 关闭 / 脏值兜底', () => {
-  const target = buildWorkflow(upscaleModeTpl, { upscale: upSettings('目标尺寸') }) as Record<string, { inputs: Record<string, unknown> }>
+  const target = buildWorkflow(upscaleModeTpl, { upscale: upSettings('目标尺寸') }) as Record<
+    string,
+    { inputs: Record<string, unknown> }
+  >
   assert.equal(target['2'].inputs['放大模式'], '目标尺寸')
 
-  const off = buildWorkflow(upscaleModeTpl, { upscale: upSettings('倍数', false) }) as Record<string, { inputs: Record<string, unknown> }>
+  const off = buildWorkflow(upscaleModeTpl, { upscale: upSettings('倍数', false) }) as Record<
+    string,
+    { inputs: Record<string, unknown> }
+  >
   assert.equal(off['2'].inputs['放大模式'], '按倍数', '关闭放大时固定按倍数')
   assert.equal(off['2'].inputs['放大倍数'], 1)
 
   for (const dirty of ['', '瞎写', 'scale', undefined]) {
-    const bad = buildWorkflow(upscaleModeTpl, { upscale: upSettings(dirty as string) }) as Record<string, { inputs: Record<string, unknown> }>
+    const bad = buildWorkflow(upscaleModeTpl, { upscale: upSettings(dirty as string) }) as Record<
+      string,
+      { inputs: Record<string, unknown> }
+    >
     const mode = String(bad['2'].inputs['放大模式'])
-    assert.ok((NODE_UPSCALE_MODES as readonly string[]).includes(mode), `脏值 ${String(dirty)} 不能漏进工作流（得到 ${mode}）`)
+    assert.ok(
+      (NODE_UPSCALE_MODES as readonly string[]).includes(mode),
+      `脏值 ${String(dirty)} 不能漏进工作流（得到 ${mode}）`
+    )
   }
 
   // 模板里原本就是合法值（兆像素）时不得被软件枚举覆盖
-  const mpTpl = { ...upscaleModeTpl, apiJson: { ...upscaleModeTpl.apiJson, '3': { class_type: 'BanZhang_ImageHiResUpscale', inputs: { 放大模式: '兆像素', 放大倍数: 2 } } } }
-  const mp = buildWorkflow(mpTpl, { upscale: upSettings('倍数') }) as Record<string, { inputs: Record<string, unknown> }>
+  const mpTpl = {
+    ...upscaleModeTpl,
+    apiJson: {
+      ...upscaleModeTpl.apiJson,
+      '3': { class_type: 'BanZhang_ImageHiResUpscale', inputs: { 放大模式: '兆像素', 放大倍数: 2 } }
+    }
+  }
+  const mp = buildWorkflow(mpTpl, { upscale: upSettings('倍数') }) as Record<
+    string,
+    { inputs: Record<string, unknown> }
+  >
   assert.equal(mp['3'].inputs['放大模式'], '兆像素', '模板原配的合法模式要保留')
 })
 
@@ -1736,21 +2342,36 @@ const upSettingsMp = (megapixels?: number): never =>
   }) as never
 
 ok('兆像素模式：放大模式与目标像素数都注入正确', () => {
-  const wf = buildWorkflow(megapixelTpl, { upscale: upSettingsMp(2.5) }) as Record<string, { inputs: Record<string, unknown> }>
+  const wf = buildWorkflow(megapixelTpl, { upscale: upSettingsMp(2.5) }) as Record<
+    string,
+    { inputs: Record<string, unknown> }
+  >
   assert.equal(wf['2'].inputs['放大模式'], '兆像素', "软件枚举 '兆像素' 必须原样落到节点白名单")
   assert.equal(wf['2'].inputs['兆像素'], 2.5)
 })
 
 ok('兆像素模式：缺省 / 脏值 / 越界都不写坏工作流', () => {
   // 老工程没有 megapixels 字段（segment.ts 的 defaultUpscale 也没补）→ 节点默认 1.0
-  const def = buildWorkflow(megapixelTpl, { upscale: upSettingsMp(undefined) }) as Record<string, { inputs: Record<string, unknown> }>
+  const def = buildWorkflow(megapixelTpl, { upscale: upSettingsMp(undefined) }) as Record<
+    string,
+    { inputs: Record<string, unknown> }
+  >
   assert.equal(def['2'].inputs['兆像素'], 1, '缺省按节点默认 1.0')
   for (const dirty of [Number.NaN, 0, -3, 'abc' as unknown as number]) {
-    const bad = buildWorkflow(megapixelTpl, { upscale: upSettingsMp(dirty) }) as Record<string, { inputs: Record<string, unknown> }>
+    const bad = buildWorkflow(megapixelTpl, { upscale: upSettingsMp(dirty) }) as Record<
+      string,
+      { inputs: Record<string, unknown> }
+    >
     const v = Number(bad['2'].inputs['兆像素'])
-    assert.ok(Number.isFinite(v) && v >= 0.1 && v <= 16, `脏值 ${String(dirty)} 不能漏进工作流（得到 ${String(bad['2'].inputs['兆像素'])}）`)
+    assert.ok(
+      Number.isFinite(v) && v >= 0.1 && v <= 16,
+      `脏值 ${String(dirty)} 不能漏进工作流（得到 ${String(bad['2'].inputs['兆像素'])}）`
+    )
   }
-  const over = buildWorkflow(megapixelTpl, { upscale: upSettingsMp(99) }) as Record<string, { inputs: Record<string, unknown> }>
+  const over = buildWorkflow(megapixelTpl, { upscale: upSettingsMp(99) }) as Record<
+    string,
+    { inputs: Record<string, unknown> }
+  >
   assert.equal(over['2'].inputs['兆像素'], 16, '上限钳到节点 max 16')
 })
 
@@ -1761,7 +2382,10 @@ const vramPresetTpl = {
   kind: 'video' as const,
   description: '',
   apiJson: {
-    p: { class_type: 'BanZhang_MMH3_UpscaleParams', inputs: { 放大模型: 'minimax_h3_latent_upscaler_3d_bf16.safetensors', 放大倍数: 1.5, 显存预设: '12 GB' } }
+    p: {
+      class_type: 'BanZhang_MMH3_UpscaleParams',
+      inputs: { 放大模型: 'minimax_h3_latent_upscaler_3d_bf16.safetensors', 放大倍数: 1.5, 显存预设: '12 GB' }
+    }
   },
   mapping: { version: 1 },
   createdAt: new Date().toISOString()
@@ -1769,12 +2393,18 @@ const vramPresetTpl = {
 const gpu6Preset = { vendor: 'nvidia', name: 'RTX 2060', vramMB: 6144, vramKnown: true }
 const adaptedTpl = (): typeof vramPresetTpl => ({
   ...vramPresetTpl,
-  apiJson: adaptTemplateForGpu(JSON.parse(JSON.stringify(vramPresetTpl.apiJson)), gpu6Preset) as typeof vramPresetTpl.apiJson
+  apiJson: adaptTemplateForGpu(
+    JSON.parse(JSON.stringify(vramPresetTpl.apiJson)),
+    gpu6Preset
+  ) as typeof vramPresetTpl.apiJson
 })
 
 ok('显存预设：用户显式设置覆盖 template-adapt 的自动档位（注入顺序）', () => {
   // ① 自动适配先跑：6GB 卡 → '6 GB'
-  const auto = buildWorkflow(adaptedTpl(), { nodeParams: freshNodeParams() }) as Record<string, { inputs: Record<string, unknown> }>
+  const auto = buildWorkflow(adaptedTpl(), { nodeParams: freshNodeParams() }) as Record<
+    string,
+    { inputs: Record<string, unknown> }
+  >
   assert.equal(auto.p.inputs['显存预设'], '6 GB', '用户没管时保留自动适配值')
 
   // ② node-inject 后跑：显式值必须覆盖（哪怕它正好等于节点默认 '24 GB'）
@@ -1801,7 +2431,10 @@ const samplerTpl = {
   ...upscaleModeTpl,
   apiJson: {
     '1': { class_type: 'CSGlideCastCS', inputs: { h3_data: '{"mode":"ref2va","width":576,"height":320,"length":22}' } },
-    '2': { class_type: 'BanZhang_MMH3_Upscale', inputs: { 步数: 2, 去噪强度: 0.45, 音频重绘强度: 0.3, 采样器: 'euler', 调度器: 'simple' } }
+    '2': {
+      class_type: 'BanZhang_MMH3_Upscale',
+      inputs: { 步数: 2, 去噪强度: 0.45, 音频重绘强度: 0.3, 采样器: 'euler', 调度器: 'simple' }
+    }
   }
 }
 const upSettingsSampler = (sampler: string, scheduler: string): never =>
@@ -1821,11 +2454,17 @@ const upSettingsSampler = (sampler: string, scheduler: string): never =>
   }) as never
 
 ok('放大重绘采样器/调度器：非法值回退到安全默认，合法值原样放行', () => {
-  const bad = buildWorkflow(samplerTpl, { upscale: upSettingsSampler('eular', 'bong_tangent') }) as Record<string, { inputs: Record<string, unknown> }>
+  const bad = buildWorkflow(samplerTpl, { upscale: upSettingsSampler('eular', 'bong_tangent') }) as Record<
+    string,
+    { inputs: Record<string, unknown> }
+  >
   assert.equal(bad['2'].inputs['采样器'], 'euler', '非法采样器必须回退 euler')
   assert.equal(bad['2'].inputs['调度器'], 'simple', '第三方调度器必须回退 simple')
 
-  const good = buildWorkflow(samplerTpl, { upscale: upSettingsSampler('res_multistep', 'beta') }) as Record<string, { inputs: Record<string, unknown> }>
+  const good = buildWorkflow(samplerTpl, { upscale: upSettingsSampler('res_multistep', 'beta') }) as Record<
+    string,
+    { inputs: Record<string, unknown> }
+  >
   assert.equal(good['2'].inputs['采样器'], 'res_multistep')
   assert.equal(good['2'].inputs['调度器'], 'beta')
 
@@ -1836,6 +2475,157 @@ ok('放大重绘采样器/调度器：非法值回退到安全默认，合法值
   // 兜底常量本身必须在白名单内（否则回退值也是非法值）
   assert.ok((COMFY_SAMPLERS as readonly string[]).includes('euler'))
   assert.ok((COMFY_SCHEDULERS as readonly string[]).includes('simple'))
+})
+
+// ---- 回收站：工程内条目恢复 + 工程级软删除 ----
+const trashBase = emptyProject('回收站测试')
+trashBase.episodes.push({
+  id: 'ep_t',
+  scriptId: trashBase.scripts[0].id,
+  index: 1,
+  title: '第 1 集',
+  summary: '',
+  status: 'idea'
+} satisfies Episode)
+trashBase.scenes.push({
+  id: 'sc_t',
+  episodeId: 'ep_t',
+  index: 1,
+  title: '场次 1',
+  location: '咖啡馆',
+  time: '夜',
+  summary: ''
+} satisfies Scene)
+const baseShot: Shot = {
+  id: 'sh_t',
+  sceneId: 'sc_t',
+  index: 1,
+  title: '分镜 1',
+  description: '',
+  dialogue: '',
+  camera: '',
+  duration: 5,
+  prompt: '雨夜',
+  characterIds: [],
+  assetIds: [],
+  refImage: null,
+  status: 'draft',
+  outputs: [],
+  createdAt: now(),
+  updatedAt: now()
+}
+trashBase.shots.push(baseShot)
+
+ok('回收站：删除分镜快照后可恢复并保留 index', () => {
+  const entry = {
+    id: 'tr_shot_1',
+    kind: 'shot' as const,
+    label: '分镜 1',
+    deletedAt: now(),
+    shot: structuredClone(baseShot)
+  }
+  trashBase.shots = []
+  pushTrashEntry(trashBase, entry)
+  restoreTrashEntry(trashBase, entry.id)
+  assert.equal(trashBase.shots.length, 1)
+  assert.equal(trashBase.shots[0].id, 'sh_t')
+  assert.equal(trashBase.shots[0].index, 1)
+  assert.equal(trashBase.trash?.length, 0)
+})
+
+ok('回收站：剧本级联快照恢复后父级/场次/分镜齐全且自动重排 index', () => {
+  const p = emptyProject('级联恢复')
+  const script = p.scripts[0]
+  const ep: Episode = { id: 'ep1', scriptId: script.id, index: 1, title: '第 1 集', summary: '', status: 'idea' }
+  const sc: Scene = { id: 'sc1', episodeId: 'ep1', index: 1, title: '场次 1', location: '', time: '', summary: '' }
+  const sh: Shot = { ...baseShot, id: 'sh1', sceneId: 'sc1', index: 1 }
+  p.scripts = []
+  p.episodes = []
+  p.scenes = []
+  p.shots = []
+  pushTrashEntry(p, {
+    id: 'tr_script_1',
+    kind: 'script',
+    label: script.name,
+    deletedAt: now(),
+    script,
+    episodes: [ep],
+    scenes: [sc],
+    shots: [sh]
+  })
+  restoreTrashEntry(p, 'tr_script_1')
+  assert.equal(p.scripts.length, 1)
+  assert.equal(p.episodes.length, 1)
+  assert.equal(p.scenes.length, 1)
+  assert.equal(p.shots.length, 1)
+  assert.equal(p.shots[0].sceneId, 'sc1')
+  assert.equal(p.settings.activeScriptId, script.id)
+})
+
+ok('回收站：父级缺失时拒绝恢复分镜并保留条目', () => {
+  const p = emptyProject('缺父级')
+  p.shots = []
+  pushTrashEntry(p, {
+    id: 'tr_orphan_shot',
+    kind: 'shot',
+    label: '孤儿分镜',
+    deletedAt: now(),
+    shot: { ...baseShot, sceneId: 'missing_scene' }
+  })
+  assert.throws(() => restoreTrashEntry(p, 'tr_orphan_shot'), /所属场次已不存在/)
+  assert.equal(p.trash?.length, 1, '恢复失败不应吞掉回收站条目')
+})
+
+ok('回收站：媒体引用会包含回收站里的资产图与分镜产物', () => {
+  const files = mediaFilesOfTrashEntry({
+    id: 'tr_asset_1',
+    kind: 'asset',
+    label: '角色',
+    deletedAt: now(),
+    asset: {
+      id: 'a1',
+      kind: 'character',
+      name: '角色',
+      tags: [],
+      description: '',
+      prompt: '',
+      negative: '',
+      coverFile: 'C:/media/a.png',
+      images: ['C:/media/a.png', 'C:/media/b.png'],
+      versions: [],
+      createdAt: now(),
+      updatedAt: now()
+    }
+  })
+  assert.deepEqual(files.sort(), ['C:/media/a.png', 'C:/media/b.png'])
+})
+
+const trashTmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'ff-project-trash-'))
+const trashStore = new ProjectStore(trashTmp)
+const trashProject = await trashStore.create('可恢复工程')
+await fsp.mkdir(trashStore.mediaDirFor(trashProject.id), { recursive: true })
+await fsp.writeFile(path.join(trashStore.mediaDirFor(trashProject.id), 'keep.png'), 'data')
+await trashStore.remove(trashProject.id)
+const afterDeleteList = await trashStore.list()
+const afterDeleteTrash = await trashStore.listTrash()
+ok('工程回收站：删除后从工程列表消失、进入回收站且保留媒体', () => {
+  assert.equal(afterDeleteList.length, 0)
+  assert.equal(afterDeleteTrash.length, 1)
+  assert.equal(afterDeleteTrash[0].name, '可恢复工程')
+})
+const restoredMeta = await trashStore.restoreTrash(afterDeleteTrash[0].trashId)
+const reopenedTrashProject = await trashStore.open(restoredMeta.originalId)
+ok('工程回收站：恢复后工程与媒体文件回到原目录', () => {
+  assert.equal(reopenedTrashProject.name, '可恢复工程')
+  assert.equal(fs.existsSync(path.join(trashStore.mediaDirFor(trashProject.id), 'keep.png')), true)
+})
+await trashStore.remove(trashProject.id)
+const secondTrash = await trashStore.listTrash()
+await trashStore.purgeTrash(secondTrash[0].trashId)
+const afterPurgeTrash = await trashStore.listTrash()
+ok('工程回收站：永久删除后目录与回收站条目都清空', () => {
+  assert.equal(afterPurgeTrash.length, 0)
+  assert.equal(fs.existsSync(path.join(trashTmp, trashProject.id)), false)
 })
 
 console.log(`\nselftest: ${pass} passed, ${fail} failed`)

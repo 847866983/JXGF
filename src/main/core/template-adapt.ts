@@ -93,7 +93,7 @@ const EXTERNAL_SCHEDULER_FALLBACK: Record<string, string> = {
   align_your_steps: 'simple',
   align_your_steps_v2: 'simple',
   gits: 'simple',
-  'beta57': 'beta'
+  beta57: 'beta'
 }
 
 export function adaptTemplateForGpu(apiJson: unknown, gpu: GpuInfo): unknown {

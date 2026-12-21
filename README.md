@@ -31,15 +31,18 @@
 | 模块 | 说明 |
 |---|---|
 | 本地 ComfyUI 视频生成 | 通过 ComfyUI 的 HTTP API + WebSocket 提交工作流、实时接收进度、自动下载产物并归档 |
-| 资产管理 | 角色 / 场景 / 道具三类资产，含提示词、标签、参考图与版本记录，全项目共享；支持「导入剧本 → AI 提取角色资产 → 生成角色图 → 提示词写资产名绑定参考图」 |
+| 资产管理 | 角色 / 场景 / 道具三类资产，含提示词、标签、参考图与版本记录，全项目共享；支持「导入本地图片为资产」「导入剧本 → AI 提取角色资产 → 生成角色图 → 提示词写资产名绑定参考图」 |
 | 记忆库 | 世界观 / 角色 / 风格 / 连续性 / 决策日志，供 AI 助手读写 |
 | AI 助手 | 内置 H3AI 导演助理，读项目记忆、按 H3 规则写分镜、可做机检；对话历史随项目保存 |
-| 导演台 | 三段式视频编辑器布局（监视器 / 参数面板 / 时间轴）；含分段时间线、片子级与本段提示词、按资产名绑定参考图、节点级参数、生成信息与工作流切换；剧本与分镜已整合为其内页签 |
-| 生成队列 | 单任务排队、进度推送、失败自动重试、取消任务，产物回写分镜 |
+| 导演台 | 三段式视频编辑器布局（监视器 / 参数面板 / 时间轴）；含分段时间线、片子级与本段提示词、按资产名绑定参考图、节点级参数、生成信息与工作流切换；剧本与分镜已整合为其内页签（剧集/场次可编辑，分镜支持上移/下移/复制/多选批量删除） |
+| 生成队列 | 单任务排队、进度推送、失败自动重试、取消任务，产物回写分镜，重启后保留历史 |
+| 回收站 | 删除工程整目录移入 `projects/.trash/` 可恢复；工程内资产卡、剧本、剧集、场次、分镜保留完整快照可一键恢复或永久删除 |
+| 全局搜索与快捷键 | `Ctrl+K` 跨资产 / 剧本 / 剧集 / 场次 / 分镜检索并跳转；`Ctrl+S` 保存当前分镜 / 资产 / 记忆 / 导演台提示词；首次启动提供 5 步检查清单 |
+| 设置与维护 | 工作流模板导入/改名/删除、ComfyUI 本机运行管理、MCP 接入、孤儿媒体清理、打开数据目录、在线更新 |
 | 硬件探测与显存档位 | 启动时探测 GPU（`nvidia-smi` / WMI），按显存自动给出分辨率/帧数预设 |
 | 在线更新 | 基于 electron-updater，打包版本启动后静默检查、下载、退出安装 |
 
-界面包含七个页面：仪表盘（Dashboard）、资产管理（Assets）、记忆库（Memory）、AI 助手（AI）、导演台（Director）、生成队列（Queue）、设置（Settings）。原独立「剧本分镜」页已整合进导演台的「剧本与分镜」页签，旧地址 `/storyboard` 自动跳转。
+界面包含八个页面：仪表盘（Dashboard）、资产管理（Assets）、记忆库（Memory）、AI 助手（AI）、导演台（Director）、生成队列（Queue）、回收站（Trash）、设置（Settings）。原独立「剧本分镜」页已整合进导演台的「剧本与分镜」页签，旧地址 `/storyboard` 自动跳转。
 
 ---
 
@@ -143,6 +146,8 @@ pnpm install
 | `pnpm test:mcp` | MCP 项目层自检 |
 | `pnpm test:mcp-client` | MCP 客户端全流程（建剧本→集→场→分镜→资产→删除） |
 | `pnpm test:integration` | 真实 ComfyUI 端到端联调（需 8188 在线）：上传→提交→WS→下载 全链路 |
+| `pnpm lint` | ESLint 静态检查（会真出问题的 hooks 顺序 / 未使用变量 / 类型规则） |
+| `pnpm format:check` | Prettier 格式检查（源码与脚本） |
 | `pnpm mcp` | 启动 MCP 服务器（stdio），供豆包/DeepSeek Harness 等 AI 客户端接入剧本分镜与资产管理 |
 | `pnpm build:mcp` | 打包 MCP 单文件到 `out/mcp/` |
 | `pnpm package` | 构建 + 打包 NSIS 安装包（见 [打包](#打包)） |
@@ -159,10 +164,10 @@ pnpm install
 pnpm package
 ```
 
-等价于 `electron-vite build && electron-builder --win`，产物输出到 **`release/`**：
+等价于 `electron-vite build && node scripts/build-mcp.mjs && electron-builder --win`，产物输出到 **`dist/`**：
 
-- `镜序工坊-Setup-<版本>.exe`（NSIS 安装包）
-- 配置了 `publish` 后还会生成 `latest.yml`（供自动更新读取）
+- `frameforge-setup-<版本>.exe`（NSIS 安装包）
+- `latest.yml`（供自动更新读取）
 
 打包配置在 [electron-builder.yml](electron-builder.yml)：安装器为 `oneClick: false`、可选安装目录、创建桌面与开始菜单快捷方式。
 
@@ -189,7 +194,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\preflight.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\preflight.ps1 -Package
 ```
 
-脚本会体检图标、`signAndEditExecutable`、`publish` 配置，再跑 typecheck / selftest / build / package，任一失败返回非零退出码。 publishes 到 GitHub Release 另需 `GH_TOKEN`，详见 [docs/发布与校验流程.md](docs/发布与校验流程.md)。
+脚本会体检图标、`signAndEditExecutable`、`publish` 配置，再跑 typecheck / ESLint / Prettier / 全部自测 / build / build:mcp / package，并校验 `dist/` 中当前版本的安装包与 `latest.yml` 一致，任一失败返回非零退出码。发布到 GitHub Release 另需 `GH_TOKEN`，详见 [docs/发布与校验流程.md](docs/发布与校验流程.md)。
 
 ---
 
@@ -207,6 +212,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\preflight.ps1 -Packa
 
 - **无数据库**：文件即真相，直接复制整个 `projects\` 目录即可备份/迁移。
 - 落盘采用「写临时文件 → 备份旧文件 → 原子 rename」，异常断电最多丢最近一次改动，不会损坏已有数据。
+- 删除的工程移至 `projects/.trash/` 回收站；工程内被删的资产 / 剧本 / 剧集 / 场次 / 分镜以快照保存在 `project.json` 的 `trash` 字段，可在「回收站」恢复或永久删除。
 - 用户数据目录的实际路径：
   - 开发态：`%APPDATA%\frameforge\projects`
   - 打包态：`%APPDATA%\镜序工坊\projects`

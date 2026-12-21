@@ -21,9 +21,24 @@ function randomSeed(): number {
 import { convertUiToApi, isUiWorkflow } from './workflow-convert'
 import { detectGpu } from './hardware'
 import { adaptTemplateForGpu, degradeMissingLoras } from './template-adapt'
-import { appendRefTags, buildWorkflow, extractH3Chain, injectH3Prompt, injectH3RefImages, injectH3RefVideos, setH3ChainClip } from './workflow'
+import {
+  appendRefTags,
+  buildWorkflow,
+  extractH3Chain,
+  injectH3Prompt,
+  injectH3RefImages,
+  injectH3RefVideos,
+  setH3ChainClip
+} from './workflow'
 import { uid, now, ProjectStore } from './store'
-import { collectMediaFiles, collectHistoryFiles, pickFinalMedia, sanitizeOutputName, STAGE_RES, type MediaFile } from './output-files'
+import {
+  collectMediaFiles,
+  collectHistoryFiles,
+  pickFinalMedia,
+  sanitizeOutputName,
+  STAGE_RES,
+  type MediaFile
+} from './output-files'
 import { buildBuiltinTemplates } from './builtin-workflows'
 
 /** 任务诊断日志（写 userData/logs/jobs.log，便于排查生成失败） */
@@ -254,12 +269,17 @@ export class JobManager {
           project.templates.find((t) => t.kind === (params.shotId ? 'video' : 'image')) ??
           added[0]
         if (template && template.id !== params.templateId) {
-          jobLog(`模板兜底：请求的 id=${params.templateId} 不存在，改用 ${template.kind} 模板 ${template.name}(${template.id})`)
+          jobLog(
+            `模板兜底：请求的 id=${params.templateId} 不存在，改用 ${template.kind} 模板 ${template.name}(${template.id})`
+          )
         }
       }
     }
-    jobLog(`enqueue templateId=${params.templateId} assetId=${params.assetId ?? '-'} 模板=${template?.name ?? '未找到'} 项目模板数=${project.templates.length}`)
-    if (!template) throw new Error(`找不到生成模板（id=${params.templateId}，当前项目共 ${project.templates.length} 个模板）`)
+    jobLog(
+      `enqueue templateId=${params.templateId} assetId=${params.assetId ?? '-'} 模板=${template?.name ?? '未找到'} 项目模板数=${project.templates.length}`
+    )
+    if (!template)
+      throw new Error(`找不到生成模板（id=${params.templateId}，当前项目共 ${project.templates.length} 个模板）`)
     const info: JobInfo = {
       id: uid('job_'),
       kind: template.kind,
@@ -443,7 +463,9 @@ export class JobManager {
         // 而界面显示"完成"。改为明确报错，让用户能及时发现并处理。
         if (failed.length > 0) {
           jobLog(`上传参考图失败 ${failed.length}/${refImages.length}: ${failed.join(' | ')}`)
-          throw new Error(`参考图上传失败（${failed.length}/${refImages.length}），未提交生成。请检查图片文件是否仍存在、ComfyUI 是否在线：${failed[0]}`)
+          throw new Error(
+            `参考图上传失败（${failed.length}/${refImages.length}），未提交生成。请检查图片文件是否仍存在、ComfyUI 是否在线：${failed[0]}`
+          )
         }
         injectH3RefImages(workflow, uploaded, refAliases)
         // 补 @图片N 引用：只在**别名模式关闭**时做。
@@ -469,7 +491,9 @@ export class JobManager {
           }
         } catch (err) {
           // 视频参考模式下缺了参考视频，结果是错的，明确失败而不是静默按无参考生成
-          throw new Error(`参考视频上传失败，未提交生成。请检查视频文件与 ComfyUI 在线状态：${String((err as Error).message ?? err)}`)
+          throw new Error(
+            `参考视频上传失败，未提交生成。请检查视频文件与 ComfyUI 在线状态：${String((err as Error).message ?? err)}`
+          )
         }
         injectH3RefVideos(workflow, uploaded)
       }
@@ -517,7 +541,9 @@ export class JobManager {
         this.emit('job:updated', { job: info })
         return
       }
-      jobLog(`job完成 promptId=${promptId} kind=${template.kind} 产物数=${outputs.length} 文件=${outputs.map((o) => path.basename(o.file)).join(',')}`)
+      jobLog(
+        `job完成 promptId=${promptId} kind=${template.kind} 产物数=${outputs.length} 文件=${outputs.map((o) => path.basename(o.file)).join(',')}`
+      )
       info.outputs = outputs.map((o) => ({ file: o.file, kind: o.kind }))
       // 成片登记：把这次渲染的片子认领到段落档案里，时间轴/监视器才有东西可播。
       // 失败不阻断 —— 片子已经落盘，只是时间轴这一轮看不到。
@@ -552,7 +578,9 @@ export class JobManager {
       const autoRetry = project2?.settings.autoRetry ?? 1
       // 超时不自动重试：视频往往只是慢/产物在 history 里，重试会重复生成浪费几小时
       const noRetry = (err as RetryableError).noRetry === true
-      jobLog(`job失败 promptId=${info.promptId ?? '-'} kind=${template.kind} 错误=${String((err as Error).message ?? err)}`)
+      jobLog(
+        `job失败 promptId=${info.promptId ?? '-'} kind=${template.kind} 错误=${String((err as Error).message ?? err)}`
+      )
       if (!noRetry && q.attempt < autoRetry) {
         q.attempt += 1
         this.queue.unshift(q)
@@ -591,7 +619,10 @@ export class JobManager {
   }
 
   /** 缓存 object_info（同一进程内 5 分钟足够） */
-  private objInfoCache: { at: number; data: Record<string, { input?: Record<string, Record<string, unknown[]>> }> } | null = null
+  private objInfoCache: {
+    at: number
+    data: Record<string, { input?: Record<string, Record<string, unknown[]>> }>
+  } | null = null
 
   /**
    * 模型名自动纠偏。
@@ -613,8 +644,20 @@ export class JobManager {
       }
     }
     const info = this.objInfoCache.data
-    const FIELDS = ['unet_name', 'vae_name', 'clip_name', 'clip_name1', 'clip_name2', 'clip_name3', 'lora_name', 'ckpt_name', 'model_name']
-    for (const node of Object.values(workflow as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>)) {
+    const FIELDS = [
+      'unet_name',
+      'vae_name',
+      'clip_name',
+      'clip_name1',
+      'clip_name2',
+      'clip_name3',
+      'lora_name',
+      'ckpt_name',
+      'model_name'
+    ]
+    for (const node of Object.values(
+      workflow as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>
+    )) {
       if (!node?.inputs) continue
       const def = info[String(node.class_type)]?.input
       if (!def) continue
@@ -666,11 +709,7 @@ export class JobManager {
       // 用户勾选的生成阶段（默认全开三采、超分关）
       const stages = stagesIn ?? { first: true, second: true, third: true, superRes: false }
       // 复用 pickFinalMedia 的阶段匹配规则（唯一实现），避免两份正则漂移
-      const targetRe = stages.third
-        ? STAGE_RES.third
-        : stages.second
-          ? STAGE_RES.second
-          : STAGE_RES.first
+      const targetRe = stages.third ? STAGE_RES.third : stages.second ? STAGE_RES.second : STAGE_RES.first
       const collected = new Map<string, MediaFile>()
       const addFiles = (files: MediaFile[]): void => {
         for (const f of files) if (f?.filename) collected.set(f.filename, f)
@@ -837,8 +876,7 @@ export class JobManager {
         try {
           const history = await client.history(promptId)
           const entry = history[promptId] as
-            | { status?: { completed?: boolean; status_str?: string }; outputs?: Record<string, unknown> }
-            | undefined
+            { status?: { completed?: boolean; status_str?: string }; outputs?: Record<string, unknown> } | undefined
           if (!entry) return false
           const status = entry.status?.status_str
           if (status === 'error') {
@@ -882,7 +920,9 @@ export class JobManager {
       client.on('execution_cached', onCached)
 
       // 兜底轮询：executed 没带文件时，从 history 提取（H3 产物常在 history.outputs）
-      const poll = setInterval(() => { void pollHistory() }, 3000)
+      const poll = setInterval(() => {
+        void pollHistory()
+      }, 3000)
       timerHandles.push(poll)
 
       // 超时：先抢救一次 history（可能已完成但事件丢了），确认无产物才 fail 且不重试
@@ -908,7 +948,9 @@ export class JobManager {
           } catch {
             // 中断失败不影响报错
           }
-          const e = new Error(`生成超时（${Math.round(timeoutMs / 60000)} 分钟），已中断；如仍失败请降低画布/步数后重试`) as RetryableError
+          const e = new Error(
+            `生成超时（${Math.round(timeoutMs / 60000)} 分钟），已中断；如仍失败请降低画布/步数后重试`
+          ) as RetryableError
           e.noRetry = true
           reject(e)
         })()
@@ -932,7 +974,11 @@ export class JobManager {
   }
 
   /** 图片生成完成后，把产物写进资产的 images + coverFile，供剧本分镜引用 */
-  private async writeAssetOutputs(projectId: string, assetId: string | undefined, outputs: ShotOutput[]): Promise<void> {
+  private async writeAssetOutputs(
+    projectId: string,
+    assetId: string | undefined,
+    outputs: ShotOutput[]
+  ): Promise<void> {
     if (!assetId || outputs.length === 0) return
     jobLog(`资产回写开始 projectId=${projectId} assetId=${assetId} outputs=${outputs.length}`)
     const ok = await this.store.mutateProject(projectId, (project) => {

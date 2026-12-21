@@ -72,9 +72,12 @@ const SCROLL_BOTTOM = `(() => { const s=[...document.querySelectorAll('section')
 
 await shot('00-current')
 await nav('/director?tab=generation', '08-generation')
-console.log('GEN_SELECTS:', await evalJs(
-  `(() => { const sels=[...document.querySelectorAll('select')].filter(s=>[...s.options].some(o=>/euler|karras/.test(o.value))); return sels.map(s=>({options: s.options.length, first3: [...s.options].slice(1,4).map(o=>o.value)})) })()`
-))
+console.log(
+  'GEN_SELECTS:',
+  await evalJs(
+    `(() => { const sels=[...document.querySelectorAll('select')].filter(s=>[...s.options].some(o=>/euler|karras/.test(o.value))); return sels.map(s=>({options: s.options.length, first3: [...s.options].slice(1,4).map(o=>o.value)})) })()`
+  )
+)
 await nav('/director', '01-director')
 await nav('/queue', '02-queue')
 await nav('/settings', '03-settings-top')

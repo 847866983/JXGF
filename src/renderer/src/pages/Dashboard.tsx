@@ -17,6 +17,7 @@ import {
 import type { ProjectSummary } from '@shared/types'
 import { useApp } from '../store/app'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { OnboardingChecklist } from '../components/OnboardingChecklist'
 import { EmptyState, PageHeader, StatCard } from '../components/ui'
 
 export default function Dashboard(): React.JSX.Element {
@@ -125,7 +126,11 @@ export default function Dashboard(): React.JSX.Element {
       const r = await deleteProject(p.id)
       loadProjects()
       const jobsNote =
-        r.cancelled > 0 ? `\n同时取消了 ${r.cancelled} 个进行中的生成任务` : r.removed > 0 ? `\n已清理该工程的 ${r.removed} 条任务记录` : ''
+        r.cancelled > 0
+          ? `\n同时取消了 ${r.cancelled} 个进行中的生成任务`
+          : r.removed > 0
+            ? `\n已清理该工程的 ${r.removed} 条任务记录`
+            : ''
       setNotice(`已删除「${p.name}」${jobsNote}`)
     } catch (e) {
       setNotice(`删除失败：${String((e as Error).message ?? e)}`)
@@ -156,6 +161,8 @@ export default function Dashboard(): React.JSX.Element {
           </button>
         }
       />
+
+      <OnboardingChecklist />
 
       <div className="grid grid-cols-4 gap-4 px-8">
         <StatCard
@@ -410,7 +417,7 @@ export default function Dashboard(): React.JSX.Element {
                     <button
                       className="btn-ghost flex-1 !px-2 !py-1.5 text-xs text-rose-300 hover:text-rose-200"
                       disabled={busy === p.id}
-                      title="删除工程（不可撤销）"
+                      title="删除工程（移入回收站，可恢复）"
                       onClick={() => setPendingDelete(p)}
                     >
                       <Trash2 size={13} />
@@ -429,7 +436,7 @@ export default function Dashboard(): React.JSX.Element {
           title="删除工程"
           danger
           confirmText="删除"
-          message={`确定要删除工程「${pendingDelete.name}」吗？\n\n会删除它的全部剧本、分镜、资产与图片（含 media/ 与 memory/ 目录），无法撤销。\n建议先「导出」备份一份工程包。`}
+          message={`确定要删除工程「${pendingDelete.name}」吗？\n\n工程会连同全部剧本、分镜、资产图片与记忆库一起移入回收站，可在「回收站」恢复或永久删除。`}
           onConfirm={() => void confirmDelete()}
           onCancel={() => setPendingDelete(null)}
         />

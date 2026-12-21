@@ -54,7 +54,12 @@ export default function Queue(): React.JSX.Element {
         title="生成队列"
         desc="本地任务提交、进度与产物归档（任务跨工程保存，重启后历史仍在）"
         actions={
-          <button className="btn-ghost" onClick={() => void clearFinished()} disabled={!hasFinished} title="清掉已完成 / 已取消的记录（失败项保留）">
+          <button
+            className="btn-ghost"
+            onClick={() => void clearFinished()}
+            disabled={!hasFinished}
+            title="清掉已完成 / 已取消的记录（失败项保留）"
+          >
             <Trash2 size={14} />
             清除已完成
           </button>
@@ -84,7 +89,9 @@ export default function Queue(): React.JSX.Element {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-white">{job.kind === 'video' ? '视频生成' : '图片生成'}</span>
+                      <span className="text-sm font-medium text-white">
+                        {job.kind === 'video' ? '视频生成' : '图片生成'}
+                      </span>
                       <span className={`rounded px-2 py-0.5 text-xs ${statusTone[job.status]}`}>
                         {statusText[job.status] ?? job.status}
                       </span>
@@ -117,7 +124,9 @@ export default function Queue(): React.JSX.Element {
                     {help?.suggestion && <div className="mt-1 text-xs text-rose-200/80">建议：{help.suggestion}</div>}
                     {job.error && (
                       <details className="mt-1.5">
-                        <summary className="cursor-pointer text-[11px] text-slate-500 hover:text-slate-400">查看原始错误</summary>
+                        <summary className="cursor-pointer text-[11px] text-slate-500 hover:text-slate-400">
+                          查看原始错误
+                        </summary>
                         <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-black/30 p-2 font-mono text-[11px] text-slate-400">
                           {job.error}
                         </pre>

@@ -1,9 +1,26 @@
-import { useEffect, useState } from 'react'
-import { Copy, Download, Play, Plug, RefreshCw, RotateCw, Save, ShieldCheck, Square } from 'lucide-react'
-import type { ComfySettings } from '@shared/types'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import {
+  Copy,
+  Download,
+  FileJson,
+  FolderOpen,
+  Pencil,
+  Play,
+  Plug,
+  RefreshCw,
+  RotateCw,
+  Save,
+  ShieldCheck,
+  Square,
+  Trash2,
+  Upload
+} from 'lucide-react'
+import type { ComfySettings, Template } from '@shared/types'
 import { useApp } from '../store/app'
 import { PageHeader } from '../components/ui'
 import { NodeCatalogPanel } from '../components/NodeCatalogPanel'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { persistProject } from '../components/mutate'
 
 const DEFAULT_COMFY: ComfySettings = { host: '127.0.0.1', port: 8188, protocol: 'http' }
 
@@ -17,6 +34,7 @@ export default function Settings(): React.JSX.Element {
   const testComfy = useApp((s) => s.testComfy)
   const saveProject = useApp((s) => s.saveProject)
   const loadUpdate = useApp((s) => s.loadUpdate)
+  const pushNotice = useApp((s) => s.pushNotice)
 
   const saved = project?.settings.comfy ?? DEFAULT_COMFY
   const [host, setHost] = useState(saved.host)
@@ -51,9 +69,20 @@ export default function Settings(): React.JSX.Element {
   } | null>(null)
   const [copied, setCopied] = useState(false)
   const [copiedHttp, setCopiedHttp] = useState(false)
+  const [dataDir, setDataDir] = useState('')
+  const [tplBusy, setTplBusy] = useState(false)
+  const [renamingTplId, setRenamingTplId] = useState<string | null>(null)
+  const tplRenameCancelled = useRef(false)
+  const tplFileRef = useRef<HTMLInputElement>(null)
+  const [pendingDeleteTpl, setPendingDeleteTpl] = useState<Template | null>(null)
+  const [pendingOrphan, setPendingOrphan] = useState(false)
+  const [maintenanceBusy, setMaintenanceBusy] = useState(false)
 
   useEffect(() => {
-    void window.api.appInfo().then((info) => setMcp(info.mcp))
+    void window.api.appInfo().then((info) => {
+      setMcp(info.mcp)
+      setDataDir(info.userData)
+    })
   }, [])
 
   useEffect(() => {
@@ -163,6 +192,93 @@ export default function Settings(): React.JSX.Element {
     })
   }
 
+  const importTemplateFile = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setTplBusy(true)
+    try {
+      if (!project) throw new Error('请先打开一个项目')
+      if (file.size > 20 * 1024 * 1024) throw new Error('文件过大（最多 20MB）')
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(await file.text())
+      } catch {
+        throw new Error('文件不是有效的 JSON')
+      }
+      const name = file.name.replace(/\.json$/i, '').trim() || '导入的工作流'
+      const tpl = await window.api.projectImportTemplate({ name, apiJson: parsed })
+      const latest = await window.api.projectGetCurrent()
+      if (latest) useApp.setState({ project: latest })
+      pushNotice('ok', `已导入工作流模板「${tpl.name}」`)
+    } catch (err) {
+      pushNotice('danger', `导入工作流失败：${String((err as Error)?.message ?? err)}`)
+    } finally {
+      setTplBusy(false)
+    }
+  }
+
+  const renameTemplate = async (id: string, raw: string): Promise<void> => {
+    setRenamingTplId(null)
+    const next = raw.trim()
+    if (!next) return
+    const cur = project?.templates.find((t) => t.id === id)
+    if (!cur || cur.name === next) return
+    setTplBusy(true)
+    try {
+      await persistProject((draft) => {
+        if (draft.templates.some((t) => t.id !== id && t.name === next)) throw new Error('已有同名工作流模板')
+        const t = draft.templates.find((x) => x.id === id)
+        if (t) t.name = next
+      })
+      pushNotice('ok', `模板已改名为「${next}」`)
+    } catch (err) {
+      pushNotice('danger', `改名失败：${String((err as Error)?.message ?? err)}`)
+    } finally {
+      setTplBusy(false)
+    }
+  }
+
+  const deleteTemplate = async (): Promise<void> => {
+    const tpl = pendingDeleteTpl
+    setPendingDeleteTpl(null)
+    if (!tpl) return
+    setTplBusy(true)
+    try {
+      await persistProject((draft) => {
+        draft.templates = draft.templates.filter((t) => t.id !== tpl.id)
+      })
+      pushNotice('ok', `已删除工作流模板「${tpl.name}」`)
+    } catch (err) {
+      pushNotice('danger', `删除模板失败：${String((err as Error)?.message ?? err)}`)
+    } finally {
+      setTplBusy(false)
+    }
+  }
+
+  const openDataFolder = async (): Promise<void> => {
+    if (!dataDir) return
+    try {
+      const err = await window.api.openPath(dataDir)
+      if (err) throw new Error(String(err))
+    } catch (err) {
+      pushNotice('danger', `打开数据目录失败：${String((err as Error)?.message ?? err)}`)
+    }
+  }
+
+  const cleanupOrphans = async (): Promise<void> => {
+    setPendingOrphan(false)
+    setMaintenanceBusy(true)
+    try {
+      const r = await window.api.mediaCleanupOrphans()
+      if (r.error) throw new Error(r.error)
+      pushNotice('ok', r.removed > 0 ? `已清理 ${r.removed} 个孤儿媒体文件` : '没有发现可清理的孤儿媒体文件')
+    } catch (err) {
+      pushNotice('danger', `清理孤儿媒体失败：${String((err as Error)?.message ?? err)}`)
+    } finally {
+      setMaintenanceBusy(false)
+    }
+  }
 
   /** 设置内容分类 */
   const ComfyConn = (
@@ -246,7 +362,9 @@ export default function Settings(): React.JSX.Element {
               return <span className={`rounded bg-white/5 px-2 py-0.5 text-[11px] ${m.tone}`}>{m.label}</span>
             })()}
             {comfyRuntime?.status === 'running' && (
-              <span className="text-[11px] text-slate-500">pid {comfyRuntime.pid} · 端口 {comfyRuntime.port}</span>
+              <span className="text-[11px] text-slate-500">
+                pid {comfyRuntime.pid} · 端口 {comfyRuntime.port}
+              </span>
             )}
           </div>
           <div className="grid grid-cols-[1fr_110px_auto] gap-2">
@@ -337,7 +455,8 @@ export default function Settings(): React.JSX.Element {
       </div>
 
       <div className="mb-3 text-xs text-slate-500">
-        让豆包 / DeepSeek Harness / Claude 等 AI 助手直接读写剧本分镜与资产管理。把下面的配置粘贴到 AI 客户端的「MCP 服务器」设置里（stdio 类型）。
+        让豆包 / DeepSeek Harness / Claude 等 AI 助手直接读写剧本分镜与资产管理。把下面的配置粘贴到 AI 客户端的「MCP
+        服务器」设置里（stdio 类型）。
       </div>
 
       {!mcp ? (
@@ -369,19 +488,19 @@ export default function Settings(): React.JSX.Element {
           </div>
 
           <pre className="max-h-56 overflow-auto rounded-lg bg-ink-950/70 p-3 font-mono text-[11px] leading-relaxed text-slate-300">
-{JSON.stringify(
-  {
-    mcpServers: {
-      'jingxu-studio': {
-        command: mcp.command,
-        args: mcp.args,
-        env: mcp.env
-      }
-    }
-  },
-  null,
-  2
-)}
+            {JSON.stringify(
+              {
+                mcpServers: {
+                  'jingxu-studio': {
+                    command: mcp.command,
+                    args: mcp.args,
+                    env: mcp.env
+                  }
+                }
+              },
+              null,
+              2
+            )}
           </pre>
 
           {/* 【豆包连接器】HTTP (Streamable HTTP) 模式 */}
@@ -409,7 +528,9 @@ export default function Settings(): React.JSX.Element {
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-20 shrink-0 text-slate-500">服务器 URL</span>
-                <code className="min-w-0 flex-1 truncate rounded bg-ink-950/60 px-2 py-1 text-accent-300">{mcp.httpUrl || 'http://127.0.0.1:17890/mcp'}</code>
+                <code className="min-w-0 flex-1 truncate rounded bg-ink-950/60 px-2 py-1 text-accent-300">
+                  {mcp.httpUrl || 'http://127.0.0.1:17890/mcp'}
+                </code>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-20 shrink-0 text-slate-500">自定义 Header</span>
@@ -418,18 +539,172 @@ export default function Settings(): React.JSX.Element {
             </div>
             <div className="mt-2 text-[11px] leading-relaxed text-amber-300/90">
               需先启动 HTTP 服务：双击项目根目录的「启动MCP-HTTP.bat」，或在命令行运行
-              <code className="mx-1 rounded bg-ink-950/60 px-1 py-0.5 text-[10px]">JXGF_MCP_HTTP=1 node out/mcp/server.mjs</code>
-              （打包版用软件自带运行时，bat 已配好）。启动后在豆包「插件·技能·伙伴 → 新建自定义连接器」填上面的 URL 即可。
+              <code className="mx-1 rounded bg-ink-950/60 px-1 py-0.5 text-[10px]">
+                JXGF_MCP_HTTP=1 node out/mcp/server.mjs
+              </code>
+              （打包版用软件自带运行时，bat 已配好）。启动后在豆包「插件·技能·伙伴 → 新建自定义连接器」填上面的 URL
+              即可。
             </div>
           </div>
 
           <div className="text-[11px] text-slate-600">
-            提供的工具：list_projects / create_asset / update_asset / create_script / create_episode /
-            create_scene / create_shot / add_shots（批量）/ list_shots / get_shot / update_shot（含 prompt 提示词）/ update_segment（分段参数）/ 记忆库 / H3 技能 / 剧本剧集分镜删除 等共 26 个。
-            详见 docs/MCP接入指南.md。
+            提供的工具：list_projects / create_asset / update_asset / create_script / create_episode / create_scene /
+            create_shot / add_shots（批量）/ list_shots / get_shot / update_shot（含 prompt 提示词）/
+            update_segment（分段参数）/ 记忆库 / H3 技能 / 剧本剧集分镜删除 等共 26 个。 详见 docs/MCP接入指南.md。
           </div>
         </div>
       )}
+    </div>
+  )
+
+  const templates = project?.templates ?? []
+  const TemplatesPanel = (
+    <div className="panel p-5">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-sm font-medium text-white">
+          <FileJson size={15} className="text-accent-400" />
+          工作流模板管理
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            ref={tplFileRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(e) => void importTemplateFile(e)}
+          />
+          <button
+            className="btn-primary !px-3 !py-1.5 text-xs"
+            disabled={!project || tplBusy}
+            onClick={() => tplFileRef.current?.click()}
+            title={project ? '选择 ComfyUI 导出的 API 或 UI 工作流 JSON' : '请先打开一个项目'}
+          >
+            <Upload size={13} />
+            {tplBusy ? '处理中…' : '导入工作流 JSON'}
+          </button>
+        </div>
+      </div>
+      <div className="mb-3 text-xs leading-relaxed text-slate-500">
+        支持 ComfyUI 原生导出的工作流 JSON 与 {'{ nodes, links }'} UI 格式（需要 ComfyUI
+        在线转换）。内置模板会在打开工程时自动补齐；删除内置模板后，下次打开工程还会自动补回。
+      </div>
+      {!project ? (
+        <div className="text-sm text-slate-500">打开一个项目后可查看和管理它的工作流模板。</div>
+      ) : templates.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-white/10 px-3 py-4 text-sm text-slate-500">
+          当前工程还没有工作流模板，点右上角「导入工作流 JSON」添加。
+        </div>
+      ) : (
+        <div className="max-h-[320px] space-y-2 overflow-y-auto pr-1">
+          {templates.map((t) => (
+            <div
+              key={t.id}
+              className="flex items-center gap-2 rounded-lg border border-white/5 bg-white/[0.02] px-3 py-2"
+            >
+              <FileJson size={14} className="shrink-0 text-slate-500" aria-hidden="true" />
+              {renamingTplId === t.id ? (
+                <input
+                  className="field min-w-0 flex-1 !py-1"
+                  defaultValue={t.name}
+                  autoFocus
+                  aria-label="工作流模板名称"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      e.currentTarget.blur()
+                    }
+                    if (e.key === 'Escape') {
+                      tplRenameCancelled.current = true
+                      setRenamingTplId(null)
+                    }
+                  }}
+                  onBlur={(e) => {
+                    if (tplRenameCancelled.current) {
+                      tplRenameCancelled.current = false
+                      return
+                    }
+                    void renameTemplate(t.id, e.currentTarget.value)
+                  }}
+                />
+              ) : (
+                <span className="min-w-0 flex-1 truncate text-sm text-slate-200" title={t.name}>
+                  {t.name}
+                </span>
+              )}
+              <span className="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[11px] text-slate-400">
+                {t.kind === 'video' ? '视频' : '图片'}
+              </span>
+              <button
+                className="shrink-0 rounded p-1 text-slate-500 hover:bg-white/[0.06] hover:text-accent-300"
+                disabled={tplBusy}
+                onClick={() => {
+                  tplRenameCancelled.current = false
+                  setRenamingTplId(t.id)
+                }}
+                title="重命名模板"
+                aria-label={`重命名模板 ${t.name}`}
+              >
+                <Pencil size={12} />
+              </button>
+              <button
+                className="shrink-0 rounded p-1 text-slate-500 hover:bg-white/[0.06] hover:text-red-400"
+                disabled={tplBusy}
+                onClick={() => setPendingDeleteTpl(t)}
+                title="删除模板"
+                aria-label={`删除模板 ${t.name}`}
+              >
+                <Trash2 size={12} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="mt-3 text-[11px] text-slate-600">当前工程共 {templates.length} 个模板。</div>
+    </div>
+  )
+
+  const MaintenancePanel = (
+    <div className="panel p-5">
+      <div className="mb-3 flex items-center gap-2 text-sm font-medium text-white">
+        <FolderOpen size={15} className="text-accent-400" />
+        数据与维护
+      </div>
+      <div className="mb-3 rounded-lg bg-ink-950/60 px-3 py-2 text-xs text-slate-400">
+        数据目录：<span className="break-all text-slate-300">{dataDir || '读取中…'}</span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn-ghost !px-3 !py-1.5 text-xs" disabled={!dataDir} onClick={() => void openDataFolder()}>
+          <FolderOpen size={13} />
+          打开数据目录
+        </button>
+        <button
+          className="btn-ghost !px-3 !py-1.5 text-xs text-rose-300 hover:bg-rose-500/10"
+          disabled={!project || maintenanceBusy}
+          onClick={() => setPendingOrphan(true)}
+          title={project ? '清理当前工程 media/ 中没有任何引用的旧媒体文件' : '请先打开一个项目'}
+        >
+          <Trash2 size={13} />
+          {maintenanceBusy ? '清理中…' : '清理孤儿媒体'}
+        </button>
+        <button
+          className="btn-ghost !px-3 !py-1.5 text-xs"
+          onClick={() => {
+            try {
+              window.localStorage.removeItem('jxgf:onboarding:v1')
+            } catch {
+              // ignore
+            }
+            pushNotice('ok', '已重置新手引导，回到仪表盘即可看到')
+          }}
+        >
+          <RefreshCw size={13} />
+          重新显示新手引导
+        </button>
+      </div>
+      <div className="mt-2 text-[11px] leading-relaxed text-slate-600">
+        孤儿媒体：当前工程 media/ 目录内没有被资产、分镜产物或回收站快照引用、且写入超过 10
+        分钟的文件。清理不影响其它工程。
+      </div>
     </div>
   )
 
@@ -492,10 +767,9 @@ export default function Settings(): React.JSX.Element {
     </div>
   )
 
-
   return (
     <div>
-      <PageHeader title="设置" desc="ComfyUI 连接、节点能力、MCP 接入与更新" />
+      <PageHeader title="设置" desc="ComfyUI 连接、工作流模板、节点能力、MCP 接入、数据维护与更新" />
 
       <div className="px-8 pb-8 space-y-4">
         {/* 一、ComfyUI 连接 */}
@@ -504,24 +778,58 @@ export default function Settings(): React.JSX.Element {
           {ComfyConn}
         </section>
 
-        {/* 二、节点能力总览 */}
+        {/* 二、工作流模板管理 */}
         <section>
-          <div className="mb-2 text-xs font-medium text-slate-500">二 · 节点能力总览</div>
+          <div className="mb-2 text-xs font-medium text-slate-500">二 · 工作流模板</div>
+          {TemplatesPanel}
+        </section>
+
+        {/* 三、节点能力总览 */}
+        <section>
+          <div className="mb-2 text-xs font-medium text-slate-500">三 · 节点能力总览</div>
           <NodeCatalogPanel />
         </section>
 
-        {/* 三、MCP 接入（AI 助手调用） */}
+        {/* 四、MCP 接入（AI 助手调用） */}
         <section>
-          <div className="mb-2 text-xs font-medium text-slate-500">三 · MCP 接入</div>
+          <div className="mb-2 text-xs font-medium text-slate-500">四 · MCP 接入</div>
           {McpPanel}
         </section>
 
-        {/* 四、关于与更新 */}
+        {/* 五、数据与维护 */}
         <section>
-          <div className="mb-2 text-xs font-medium text-slate-500">四 · 关于与更新</div>
+          <div className="mb-2 text-xs font-medium text-slate-500">五 · 数据与维护</div>
+          {MaintenancePanel}
+        </section>
+
+        {/* 六、关于与更新 */}
+        <section>
+          <div className="mb-2 text-xs font-medium text-slate-500">六 · 关于与更新</div>
           {AboutPanel}
         </section>
       </div>
+
+      {pendingDeleteTpl && (
+        <ConfirmDialog
+          title="删除工作流模板"
+          danger
+          confirmText="删除模板"
+          message={`确定删除模板「${pendingDeleteTpl.name}」吗？\n不会删除已生成的分镜或资产图；删除内置模板后，下次打开工程会自动补回。`}
+          onConfirm={() => void deleteTemplate()}
+          onCancel={() => setPendingDeleteTpl(null)}
+        />
+      )}
+
+      {pendingOrphan && (
+        <ConfirmDialog
+          title="清理孤儿媒体"
+          danger
+          confirmText="开始清理"
+          message="将扫描当前工程 media/ 目录，删除没有被资产、分镜产物或回收站快照引用、且写入超过 10 分钟的媒体文件。无法恢复，确定继续吗？"
+          onConfirm={() => void cleanupOrphans()}
+          onCancel={() => setPendingOrphan(false)}
+        />
+      )}
     </div>
   )
 }

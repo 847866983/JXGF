@@ -25,9 +25,7 @@ export function AiSettings({ onSaved }: { onSaved?: (cfg: AiConfig) => void }): 
 
   const updateProvider = (id: string, patch: Partial<AiProvider>): void => {
     setConfig((prev) =>
-      prev
-        ? { ...prev, providers: prev.providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) }
-        : prev
+      prev ? { ...prev, providers: prev.providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) } : prev
     )
     setTestResult((prev) => {
       const next = { ...prev }
@@ -118,19 +116,29 @@ export function AiSettings({ onSaved }: { onSaved?: (cfg: AiConfig) => void }): 
                   onChange={() => setConfig((prev) => (prev ? { ...prev, activeProviderId: p.id } : prev))}
                 />
                 {p.name || '未命名接口'}
-                {active && <span className="rounded bg-accent-600/20 px-1.5 py-0.5 text-[11px] text-accent-400">使用中</span>}
+                {active && (
+                  <span className="rounded bg-accent-600/20 px-1.5 py-0.5 text-[11px] text-accent-400">使用中</span>
+                )}
                 {!active && <span className="text-[11px] text-amber-400">（未选中，不会使用）</span>}
               </label>
             </div>
             <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
               <div>
                 <label className="label">名称</label>
-                <input className="field" value={p.name} onChange={(e) => updateProvider(p.id, { name: e.target.value })} />
+                <input
+                  className="field"
+                  value={p.name}
+                  onChange={(e) => updateProvider(p.id, { name: e.target.value })}
+                />
               </div>
               <div>
                 <label className="label">模型 *</label>
                 {models.length > 0 ? (
-                  <select className="field" value={p.model} onChange={(e) => updateProvider(p.id, { model: e.target.value })}>
+                  <select
+                    className="field"
+                    value={p.model}
+                    onChange={(e) => updateProvider(p.id, { model: e.target.value })}
+                  >
                     <option value="">— 选择模型 —</option>
                     {models.map((m) => (
                       <option key={m} value={m}>

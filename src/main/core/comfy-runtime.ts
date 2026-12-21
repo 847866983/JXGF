@@ -88,7 +88,8 @@ export class ComfyRuntime extends EventEmitter {
   }
 
   /** 探测 runtimeDir 下所有可用 ComfyUI 根目录 */
-  detectRoots(): string[] {    const roots: string[] = []
+  detectRoots(): string[] {
+    const roots: string[] = []
     // runtimeDir 本身可能就是 ComfyUI 根（含 main.py）
     if (exists(path.join(this.runtimeDir, 'ComfyUI', 'main.py')) || exists(path.join(this.runtimeDir, 'main.py'))) {
       roots.push(this.runtimeDir)
@@ -161,7 +162,7 @@ export class ComfyRuntime extends EventEmitter {
     else if (state) status = 'stopped'
     else status = 'installed'
 
-    return { status, root, port, pid: alive ? state?.pid ?? null : null, logTail: this.logTail() }
+    return { status, root, port, pid: alive ? (state?.pid ?? null) : null, logTail: this.logTail() }
   }
 
   async start(): Promise<ComfyRuntimeState> {
@@ -217,10 +218,24 @@ export class ComfyRuntime extends EventEmitter {
     const python = cfg.python ?? this.findPython(root)
     const mainPy = this.mainPyOf(root)
     if (!python) {
-      return { status: 'error', root, port: cfg.port, pid: null, logTail: this.logTail(), error: '未找到 python 解释器，请在根目录设置里指定' }
+      return {
+        status: 'error',
+        root,
+        port: cfg.port,
+        pid: null,
+        logTail: this.logTail(),
+        error: '未找到 python 解释器，请在根目录设置里指定'
+      }
     }
     if (!mainPy) {
-      return { status: 'error', root, port: cfg.port, pid: null, logTail: this.logTail(), error: `找不到 ComfyUI 入口：${path.join(root, 'ComfyUI', 'main.py')}` }
+      return {
+        status: 'error',
+        root,
+        port: cfg.port,
+        pid: null,
+        logTail: this.logTail(),
+        error: `找不到 ComfyUI 入口：${path.join(root, 'ComfyUI', 'main.py')}`
+      }
     }
 
     await fsp.mkdir(this.runtimeDir, { recursive: true })
@@ -229,8 +244,7 @@ export class ComfyRuntime extends EventEmitter {
     // Windows 下 python.exe 是控制台程序，直接 spawn 会弹出黑色控制台窗口，
     // windowsHide 对 detached 子进程无效。改由 PowerShell 的 Start-Process -WindowStyle Hidden
     // 启动，可彻底隐藏窗口；同时用 -PassThru 回读真实 pid 写入状态文件。
-    const env_prefix =
-      '$env:PYTHONIOENCODING="utf-8";$env:PYTHONUTF8="1";$env:PYTHONLEGACYWINDOWSSTDIO="0";'
+    const env_prefix = '$env:PYTHONIOENCODING="utf-8";$env:PYTHONUTF8="1";$env:PYTHONLEGACYWINDOWSSTDIO="0";'
     // 低显存卡（<8GB）自动加 --lowvram：模型分块加载 + 及时卸载，显著降低峰值显存。
     // 6GB 卡跑 H3 视频时，normalvram 会在模型加载阶段就 OOM（0.2 秒内失败）。
     let vramArgs = ''
@@ -260,7 +274,11 @@ export class ComfyRuntime extends EventEmitter {
     // 等 PowerShell 打印 pid（最多 8 秒）
     await Promise.race([psExit, new Promise((r) => setTimeout(r, 8000))])
     const startedPid = Number(pidText.trim().split(/\s+/).pop()) || ps.pid || 0
-    await fsp.writeFile(this.statePath(), JSON.stringify({ pid: startedPid, port, startedAt: new Date().toISOString() }), 'utf8')
+    await fsp.writeFile(
+      this.statePath(),
+      JSON.stringify({ pid: startedPid, port, startedAt: new Date().toISOString() }),
+      'utf8'
+    )
 
     // 轮询健康检查，最多 90 秒
     for (let i = 0; i < 45; i += 1) {
@@ -275,7 +293,11 @@ export class ComfyRuntime extends EventEmitter {
   async stop(): Promise<ComfyRuntimeState> {
     const state = await this.readState()
     if (state?.pid && (await isAlive(state.pid))) {
-      spawnSync('taskkill', ['/PID', String(state.pid), '/T', '/F'], { encoding: 'utf8', timeout: 15000, windowsHide: true })
+      spawnSync('taskkill', ['/PID', String(state.pid), '/T', '/F'], {
+        encoding: 'utf8',
+        timeout: 15000,
+        windowsHide: true
+      })
     }
     await fsp.rm(this.statePath(), { force: true }).catch(() => undefined)
     const st = await this.status()
@@ -319,7 +341,8 @@ export class ComfyRuntime extends EventEmitter {
     for (const c of [...new Set(candidates)]) {
       if (exists(path.join(c, 'main.py'))) {
         // 找到 ComfyUI 本体目录；根 = 其父（含 venv/python_embeded）
-        const root = exists(path.join(c, '..', 'python_embeded')) || exists(path.join(c, '..', 'venv')) ? path.dirname(c) : c
+        const root =
+          exists(path.join(c, '..', 'python_embeded')) || exists(path.join(c, '..', 'venv')) ? path.dirname(c) : c
         await this.setConfig({ ...cfg, root })
         return root
       }

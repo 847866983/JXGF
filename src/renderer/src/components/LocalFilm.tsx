@@ -1,7 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ChevronDown, Clapperboard, Film, History, Link2, Maximize2, MoreHorizontal,
-  Pause, Play, Plus, RefreshCw, Scissors, Send, SkipBack, SkipForward, Upload, X, ZoomIn, ZoomOut
+  ChevronDown,
+  Clapperboard,
+  Film,
+  History,
+  Link2,
+  Maximize2,
+  MoreHorizontal,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Scissors,
+  Send,
+  SkipBack,
+  SkipForward,
+  Upload,
+  X,
+  ZoomIn,
+  ZoomOut
 } from 'lucide-react'
 import { EmptyState } from './ui'
 
@@ -60,11 +77,7 @@ interface Props {
   /** 请求无缝整片 data URL（多段导成一个视频，播放零卡顿）；返回 null 则退回分段播放 */
   onRequestWholeFilm?: () => Promise<string | null>
   viewerClassName?: string
-  render: (parts: {
-    viewer: React.ReactNode
-    timeline: React.ReactNode
-    meta: React.ReactNode
-  }) => React.ReactNode
+  render: (parts: { viewer: React.ReactNode; timeline: React.ReactNode; meta: React.ReactNode }) => React.ReactNode
 }
 
 function fmt(sec: number): string {
@@ -99,7 +112,9 @@ function ClipThumb({ url }: { url?: string }): React.JSX.Element {
 
 /** 小数字输入框（失焦/回车提交） */
 function MiniNum({
-  value, onCommit, title
+  value,
+  onCommit,
+  title
 }: {
   value: number
   onCommit: (n: number) => void
@@ -322,14 +337,15 @@ export default function LocalFilm({
   })()
   const preloadUrl = nextIdx >= 0 ? urls[clips[nextIdx]?.shotId] : undefined
   // 整片模式下 curTime 就是全片时间，不能再叠加当前段的起始帧
-  const globalFrame = Math.min(
-    totalFrames,
-    (wholeUrl ? 0 : clip ? starts[clip.shotId] ?? 0 : 0) + curTime * fpsSafe
-  )
+  const globalFrame = Math.min(totalFrames, (wholeUrl ? 0 : clip ? (starts[clip.shotId] ?? 0) : 0) + curTime * fpsSafe)
 
   const playAt = (i: number): void => {
     // 主动切段 → 退出整片无缝模式，回到分段
-    if (wholeUrl) { wholeVideoRef.current?.pause(); setWholeUrl(null); setWholePlaying(false) }
+    if (wholeUrl) {
+      wholeVideoRef.current?.pause()
+      setWholeUrl(null)
+      setWholePlaying(false)
+    }
     wantPlayRef.current = true
     seekTargetRef.current = null
     playingIdxRef.current = i
@@ -360,16 +376,21 @@ export default function LocalFilm({
         setLockedUrl(url)
         void v.play().catch(() => undefined)
       }
-      void onRequestWholeFilm().then((wu) => {
-        if (wu) {
-          setWholeUrl(wu)
-          setWholePlaying(true)
-          // 下一 tick video 挂载后自动播放
-          setTimeout(() => { void wholeVideoRef.current?.play().catch(() => undefined) }, 50)
-        } else {
-          fallback()
-        }
-      }).catch(fallback).finally(() => setWholeLoading(false))
+      void onRequestWholeFilm()
+        .then((wu) => {
+          if (wu) {
+            setWholeUrl(wu)
+            setWholePlaying(true)
+            // 下一 tick video 挂载后自动播放
+            setTimeout(() => {
+              void wholeVideoRef.current?.play().catch(() => undefined)
+            }, 50)
+          } else {
+            fallback()
+          }
+        })
+        .catch(fallback)
+        .finally(() => setWholeLoading(false))
       return
     }
     const v = videoRef.current
@@ -453,7 +474,11 @@ export default function LocalFilm({
      play=true 时定位到该帧并立即播放（"从这一帧开始看"）；play=false 只定位暂停（拖动 scrub）。 */
   const seekFrame = (f: number, play = false): void => {
     // 整片模式下点时间轴 → 退出整片，回到分段定位
-    if (wholeUrl) { wholeVideoRef.current?.pause(); setWholeUrl(null); setWholePlaying(false) }
+    if (wholeUrl) {
+      wholeVideoRef.current?.pause()
+      setWholeUrl(null)
+      setWholePlaying(false)
+    }
     const clamped = Math.max(0, Math.min(totalFrames, f))
     let acc = 0
     for (let i = 0; i < clips.length; i += 1) {
@@ -613,7 +638,8 @@ export default function LocalFilm({
       onClick={onClick}
       title={opts.title ?? label}
     >
-      {icon}{label}
+      {icon}
+      {label}
     </button>
   )
 
@@ -704,7 +730,11 @@ export default function LocalFilm({
             const v = e.currentTarget
             // seek 到极靠前的一帧，强制解码器预热（仅 seek 不播放，不占音频/画面）
             if (Number.isFinite(v.duration) && v.duration > 0.1) {
-              try { v.currentTime = 0.04 } catch { /* 忽略 */ }
+              try {
+                v.currentTime = 0.04
+              } catch {
+                /* 忽略 */
+              }
             }
           }}
         />
@@ -724,7 +754,13 @@ export default function LocalFilm({
             disabled={wholeLoading}
             title={wholeLoading ? '正在拼接近无缝整片…' : playing ? '暂停' : '连续播放整片'}
           >
-            {wholeLoading ? <RefreshCw size={14} className="animate-spin" /> : playing ? <Pause size={15} /> : <Play size={15} />}
+            {wholeLoading ? (
+              <RefreshCw size={14} className="animate-spin" />
+            ) : playing ? (
+              <Pause size={15} />
+            ) : (
+              <Play size={15} />
+            )}
           </button>
           <button
             className="flex h-7 w-7 items-center justify-center rounded bg-black/60 text-white hover:bg-black/80"
@@ -753,14 +789,22 @@ export default function LocalFilm({
       {toolBtn('裁切', <Scissors size={11} />, () => setShowTrim((v) => !v), {
         title: '裁切：调整当前段保留的头/尾帧'
       })}
-      {toolBtn('导出成片', <Upload size={11} />, () => {
-        if (clip?.file) onExportFilm?.(clip.file, `第${clip.index}段`)
-      }, { disabled: !clip?.file, title: '把当前段成片另存到本地' })}
+      {toolBtn(
+        '导出成片',
+        <Upload size={11} />,
+        () => {
+          if (clip?.file) onExportFilm?.(clip.file, `第${clip.index}段`)
+        },
+        { disabled: !clip?.file, title: '把当前段成片另存到本地' }
+      )}
       {toolBtn('推送整片', <Send size={11} />, onPushWhole, { title: '把拼接后的整片登记为后续段的视频参考' })}
       {toolBtn('历史', <History size={11} />, () => setShowHistory((v) => !v), {
         disabled: (activeClip?.takes.length ?? 0) === 0,
         active: showHistory || (activeClip?.takes.length ?? 0) > 1,
-        title: (activeClip?.takes.length ?? 0) > 1 ? `本段有 ${activeClip?.takes.length} 个版本，点击查看/切换` : '查看/切换当前段的产物版本'
+        title:
+          (activeClip?.takes.length ?? 0) > 1
+            ? `本段有 ${activeClip?.takes.length} 个版本，点击查看/切换`
+            : '查看/切换当前段的产物版本'
       })}
       <div className="relative ml-auto">
         <button
@@ -836,9 +880,7 @@ export default function LocalFilm({
           <Link2 size={10} /> 取消接续
         </button>
       )}
-      {activeClip?.contMode === 'none' && (
-        <span className="text-[11px] text-slate-600">独立成段</span>
-      )}
+      {activeClip?.contMode === 'none' && <span className="text-[11px] text-slate-600">独立成段</span>}
       <span className="ml-auto text-[11px] text-slate-600">{activeClip?.frames ?? 0} 帧</span>
     </div>
   )
@@ -849,9 +891,15 @@ export default function LocalFilm({
       <Scissors size={12} className="text-amber-300" />
       <span>裁切当前段（保留头/尾帧）：</span>
       <span className="text-slate-600">头</span>
-      <MiniNum value={activeClip?.pinHead ?? 0} onCommit={(n) => activeClip && onPatchPin?.(activeClip.shotId, 'pinHead', n)} />
+      <MiniNum
+        value={activeClip?.pinHead ?? 0}
+        onCommit={(n) => activeClip && onPatchPin?.(activeClip.shotId, 'pinHead', n)}
+      />
       <span className="text-slate-600">尾</span>
-      <MiniNum value={activeClip?.pinTail ?? 0} onCommit={(n) => activeClip && onPatchPin?.(activeClip.shotId, 'pinTail', n)} />
+      <MiniNum
+        value={activeClip?.pinTail ?? 0}
+        onCommit={(n) => activeClip && onPatchPin?.(activeClip.shotId, 'pinTail', n)}
+      />
       <span className="text-slate-600">· 生成时按保留帧参与续接</span>
       <button className="ml-auto rounded p-0.5 text-slate-500 hover:text-slate-200" onClick={() => setShowTrim(false)}>
         <X size={12} />
@@ -865,7 +913,10 @@ export default function LocalFilm({
       <div className="mb-1.5 flex items-center gap-1.5">
         <History size={12} className="text-accent-400" />
         <span className="text-[11px] text-slate-300">第 {activeClip?.index ?? 0} 段 · 产物版本</span>
-        <button className="ml-auto rounded p-0.5 text-slate-500 hover:text-slate-200" onClick={() => setShowHistory(false)}>
+        <button
+          className="ml-auto rounded p-0.5 text-slate-500 hover:text-slate-200"
+          onClick={() => setShowHistory(false)}
+        >
           <X size={12} />
         </button>
       </div>
@@ -874,12 +925,15 @@ export default function LocalFilm({
           <div key={t.id} className="flex items-center gap-0.5">
             <button
               className={`rounded border px-2 py-1 text-[11px] ${
-                t.kept ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : 'border-white/10 text-slate-400 hover:text-slate-200'
+                t.kept
+                  ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300'
+                  : 'border-white/10 text-slate-400 hover:text-slate-200'
               }`}
               onClick={() => activeClip && onKeepTake?.(activeClip.shotId, t.id)}
               title={t.file}
             >
-              {t.label}{t.kept ? ' ✓当前' : ''}
+              {t.label}
+              {t.kept ? ' ✓当前' : ''}
             </button>
             {(activeClip?.takes.length ?? 0) > 1 && onDeleteTake && (
               <button
@@ -904,7 +958,11 @@ export default function LocalFilm({
         {generatedCount}/{clips.length} 段已渲染 · {totalFrames} 帧 · {totalSec.toFixed(2)}s
       </span>
       <span className="ml-auto flex items-center gap-1">
-        <button className="rounded p-0.5 text-slate-500 hover:text-slate-200" onClick={() => zoom(1 / 1.6)} title="缩小">
+        <button
+          className="rounded p-0.5 text-slate-500 hover:text-slate-200"
+          onClick={() => zoom(1 / 1.6)}
+          title="缩小"
+        >
           <ZoomOut size={12} />
         </button>
         <button className="rounded p-0.5 text-slate-500 hover:text-slate-200" onClick={fit} title="适配宽度">
@@ -1006,71 +1064,77 @@ export default function LocalFilm({
               })}
 
               {/* 段块版本选择浮层（脱离段块的 overflow-hidden） */}
-              {openTakeMenu && (() => {
-                const target = clips.find((c) => c.shotId === openTakeMenu)
-                if (!target) return null
-                const left = (starts[target.shotId] ?? 0) * pxPerFrame
-                // 打开菜单时懒加载各版本的实际时长（metadata），与段设定不一致的标 ⚠
-                const segDur = target.durationSec || 0
-                return (
-                  <div
-                    className="absolute top-0 z-30 min-w-[150px] rounded border border-sky-500/40 bg-ink-900 p-1 shadow-xl"
-                    style={{ left: `${Math.max(0, left)}px`, top: 4 }}
-                    onMouseDown={(e) => e.stopPropagation()}
-                  >
-                    <div className="mb-1 px-1 text-[11px] text-slate-500">第 {target.index} 段 · 选版本（设定 {segDur.toFixed(1)}s）</div>
-                    {target.takes.map((t) => {
-                      const dur = takeDurations[t.id]
-                      const mismatch = dur !== undefined && segDur > 0 && Math.abs(dur - segDur) > 0.6
-                      // 至少保留一个版本：只剩一个时不允许删除（无论是否 kept）
-                      const canDelete = target.takes.length > 1 && !!onDeleteTake
-                      return (
-                        <div key={t.id} className="flex items-center gap-0.5">
-                          <button
-                            className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-[11px] hover:bg-white/5 ${
-                              t.kept ? 'text-emerald-300' : 'text-slate-400'
-                            }`}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              onKeepTake?.(target.shotId, t.id)
-                              setOpenTakeMenu(null)
-                            }}
-                          >
-                            <span className="truncate">
-                              {t.label}
-                              {dur !== undefined && (
-                                <span className={mismatch ? 'ml-1 text-amber-400' : 'ml-1 text-slate-600'}>
-                                  {dur.toFixed(1)}s{mismatch ? ' ⚠旧参数' : ''}
-                                </span>
-                              )}
-                            </span>
-                            {t.kept && <span className="shrink-0">✓当前</span>}
-                          </button>
-                          {canDelete && (
+              {openTakeMenu &&
+                (() => {
+                  const target = clips.find((c) => c.shotId === openTakeMenu)
+                  if (!target) return null
+                  const left = (starts[target.shotId] ?? 0) * pxPerFrame
+                  // 打开菜单时懒加载各版本的实际时长（metadata），与段设定不一致的标 ⚠
+                  const segDur = target.durationSec || 0
+                  return (
+                    <div
+                      className="absolute top-0 z-30 min-w-[150px] rounded border border-sky-500/40 bg-ink-900 p-1 shadow-xl"
+                      style={{ left: `${Math.max(0, left)}px`, top: 4 }}
+                      onMouseDown={(e) => e.stopPropagation()}
+                    >
+                      <div className="mb-1 px-1 text-[11px] text-slate-500">
+                        第 {target.index} 段 · 选版本（设定 {segDur.toFixed(1)}s）
+                      </div>
+                      {target.takes.map((t) => {
+                        const dur = takeDurations[t.id]
+                        const mismatch = dur !== undefined && segDur > 0 && Math.abs(dur - segDur) > 0.6
+                        // 至少保留一个版本：只剩一个时不允许删除（无论是否 kept）
+                        const canDelete = target.takes.length > 1 && !!onDeleteTake
+                        return (
+                          <div key={t.id} className="flex items-center gap-0.5">
                             <button
-                              className="shrink-0 rounded px-1 py-1 text-[11px] text-slate-600 hover:bg-red-500/10 hover:text-red-400"
-                              title={t.kept ? '删除当前版本（将自动切到另一个版本）' : '删除此版本'}
+                              className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-[11px] hover:bg-white/5 ${
+                                t.kept ? 'text-emerald-300' : 'text-slate-400'
+                              }`}
                               onClick={(e) => {
                                 e.stopPropagation()
-                                onDeleteTake?.(target.shotId, t.id)
+                                onKeepTake?.(target.shotId, t.id)
                                 setOpenTakeMenu(null)
                               }}
                             >
-                              ✕
+                              <span className="truncate">
+                                {t.label}
+                                {dur !== undefined && (
+                                  <span className={mismatch ? 'ml-1 text-amber-400' : 'ml-1 text-slate-600'}>
+                                    {dur.toFixed(1)}s{mismatch ? ' ⚠旧参数' : ''}
+                                  </span>
+                                )}
+                              </span>
+                              {t.kept && <span className="shrink-0">✓当前</span>}
                             </button>
-                          )}
-                        </div>
-                      )
-                    })}
-                    <button
-                      className="mt-1 w-full rounded border-t border-white/10 px-1 py-1 text-left text-[11px] text-slate-600 hover:text-slate-300"
-                      onClick={(e) => { e.stopPropagation(); setOpenTakeMenu(null) }}
-                    >
-                      关闭
-                    </button>
-                  </div>
-                )
-              })()}
+                            {canDelete && (
+                              <button
+                                className="shrink-0 rounded px-1 py-1 text-[11px] text-slate-600 hover:bg-red-500/10 hover:text-red-400"
+                                title={t.kept ? '删除当前版本（将自动切到另一个版本）' : '删除此版本'}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  onDeleteTake?.(target.shotId, t.id)
+                                  setOpenTakeMenu(null)
+                                }}
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })}
+                      <button
+                        className="mt-1 w-full rounded border-t border-white/10 px-1 py-1 text-left text-[11px] text-slate-600 hover:text-slate-300"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setOpenTakeMenu(null)
+                        }}
+                      >
+                        关闭
+                      </button>
+                    </div>
+                  )
+                })()}
             </div>
 
             {/* 波形 */}
@@ -1136,9 +1200,15 @@ export default function LocalFilm({
 
         {/* 状态栏 */}
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
-          <span className="tabular-nums text-slate-300">{fmt(globalFrame / fpsSafe)} / {fmt(totalSec)}</span>
-          <span className="tabular-nums">第 {Math.round(globalFrame)} / {totalFrames} 帧</span>
-          <span>{generatedCount} / {clips.length} 段已渲染</span>
+          <span className="tabular-nums text-slate-300">
+            {fmt(globalFrame / fpsSafe)} / {fmt(totalSec)}
+          </span>
+          <span className="tabular-nums">
+            第 {Math.round(globalFrame)} / {totalFrames} 帧
+          </span>
+          <span>
+            {generatedCount} / {clips.length} 段已渲染
+          </span>
           <span>全片 {fmt(totalSec)}</span>
           <span className="ml-auto">当前段 {clip?.frames ?? 0} 帧</span>
         </div>

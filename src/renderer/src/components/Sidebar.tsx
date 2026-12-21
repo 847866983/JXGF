@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { NavLink } from 'react-router-dom'
+import { NavLink, useLocation } from 'react-router-dom'
 import {
   BookOpen,
   Bot,
@@ -9,10 +9,12 @@ import {
   LayoutDashboard,
   Loader2,
   Play,
+  Search,
   Server,
   Settings,
   Sparkles,
-  Square
+  Square,
+  Trash2
 } from 'lucide-react'
 import type { ProjectSummary } from '@shared/types'
 import { useApp } from '../store/app'
@@ -24,6 +26,7 @@ const items = [
   { to: '/ai', label: 'AI 助手', icon: Bot },
   { to: '/director', label: '导演台', icon: Clapperboard },
   { to: '/queue', label: '生成队列', icon: Film },
+  { to: '/trash', label: '回收站', icon: Trash2 },
   { to: '/settings', label: '设置', icon: Settings }
 ]
 
@@ -35,6 +38,8 @@ export function Sidebar(): React.JSX.Element {
   const openProject = useApp((s) => s.openProject)
   const refreshComfy = useApp((s) => s.refreshComfy)
   const refreshComfyRuntime = useApp((s) => s.refreshComfyRuntime)
+  const setSearchOpen = useApp((s) => s.setSearchOpen)
+  const location = useLocation()
 
   const [projects, setProjects] = useState<ProjectSummary[]>([])
   const [runtimeBusy, setRuntimeBusy] = useState(false)
@@ -60,16 +65,19 @@ export function Sidebar(): React.JSX.Element {
     }
   }
 
-  // 加载项目列表（用于切换）
+  // 加载项目列表（用于切换；路由变化也刷新，回收站恢复工程后侧栏能立刻看到）
   useEffect(() => {
     void listProjects().then(setProjects)
-  }, [listProjects, project?.id])
+  }, [listProjects, project?.id, location.pathname])
 
   // 字节 -> 人类可读
-  const gb = (bytes?: number): string => (bytes !== undefined && bytes > 0 ? `${(bytes / 1024 / 1024 / 1024).toFixed(1)}GB` : '—')
+  const gb = (bytes?: number): string =>
+    bytes !== undefined && bytes > 0 ? `${(bytes / 1024 / 1024 / 1024).toFixed(1)}GB` : '—'
   // 占用百分比（total - free）/ total
   const pct = (total?: number, free?: number): number =>
-    total && total > 0 && free !== undefined ? Math.max(0, Math.min(100, Math.round(((total - free) / total) * 100))) : 0
+    total && total > 0 && free !== undefined
+      ? Math.max(0, Math.min(100, Math.round(((total - free) / total) * 100)))
+      : 0
 
   const ramTotal = comfy?.ram?.total
   const ramFree = comfy?.ram?.free
@@ -98,7 +106,17 @@ export function Sidebar(): React.JSX.Element {
         </div>
       </div>
 
-      <nav className="flex-1 space-y-1 px-3 py-4">
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+        <button
+          type="button"
+          className="mb-2 flex w-full items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-400 transition-colors hover:bg-white/[0.07] hover:text-slate-200"
+          onClick={() => setSearchOpen(true)}
+          aria-label="打开全局搜索"
+        >
+          <Search size={14} aria-hidden="true" />
+          <span className="flex-1 text-left">搜索</span>
+          <kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-500">Ctrl K</kbd>
+        </button>
         {items.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
@@ -111,7 +129,7 @@ export function Sidebar(): React.JSX.Element {
               }`
             }
           >
-            <Icon size={17} />
+            <Icon size={17} aria-hidden="true" />
             {label}
           </NavLink>
         ))}
@@ -132,16 +150,18 @@ export function Sidebar(): React.JSX.Element {
               title={comfy?.online ? '关闭本机 ComfyUI' : '启动本机 ComfyUI'}
               className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-slate-300 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50"
             >
-              {runtimeBusy ? <Loader2 size={12} className="animate-spin" /> : comfy?.online ? <Square size={11} /> : <Play size={11} />}
+              {runtimeBusy ? (
+                <Loader2 size={12} className="animate-spin" />
+              ) : comfy?.online ? (
+                <Square size={11} />
+              ) : (
+                <Play size={11} />
+              )}
               {runtimeBusy ? '处理中' : comfy?.online ? '关闭' : '启动'}
             </button>
           </div>
           <div className="mt-1.5 flex items-center gap-2">
-            <span
-              className={`h-2 w-2 shrink-0 rounded-full ${
-                comfy?.online ? 'bg-emerald-400' : 'bg-rose-500'
-              }`}
-            />
+            <span className={`h-2 w-2 shrink-0 rounded-full ${comfy?.online ? 'bg-emerald-400' : 'bg-rose-500'}`} />
             <span className={`text-sm font-medium ${comfy?.online ? 'text-emerald-300' : 'text-rose-400'}`}>
               {comfy?.online ? '运行中' : '未连接'}
             </span>
@@ -156,7 +176,9 @@ export function Sidebar(): React.JSX.Element {
               {comfy.gpu?.name && (
                 <div className="flex justify-between">
                   <span>显卡</span>
-                  <span className="max-w-[120px] truncate text-slate-300" title={comfy.gpu.name}>{comfy.gpu.name}</span>
+                  <span className="max-w-[120px] truncate text-slate-300" title={comfy.gpu.name}>
+                    {comfy.gpu.name}
+                  </span>
                 </div>
               )}
               <div className="flex justify-between">

@@ -142,7 +142,11 @@ export function AssetBatchGenerateDialog({ onClose }: { onClose: () => void }): 
           将生成 <b className="text-white">{targets.length}</b> 个资产
           {targets.length > 0 && (
             <span className="ml-1 text-slate-500">
-              （{targets.slice(0, 3).map((a) => a.name).join('、')}
+              （
+              {targets
+                .slice(0, 3)
+                .map((a) => a.name)
+                .join('、')}
               {targets.length > 3 ? ' 等' : ''}）
             </span>
           )}

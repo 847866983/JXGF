@@ -44,6 +44,14 @@
   ::selection {
     background: rgba(124, 92, 255, 0.35);
   }
+  /* 键盘用户：统一可见焦点环（鼠标点击不触发 focus-visible） */
+  button:focus-visible,
+  a:focus-visible,
+  [role='button']:focus-visible,
+  [role='option']:focus-visible {
+    outline: 2px solid var(--c-busy);
+    outline-offset: 2px;
+  }
 }
 
 @layer components {

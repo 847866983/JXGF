@@ -42,7 +42,9 @@ export function readStageDefaults(ui: unknown): Partial<Record<StageKey, StageSa
       return Array.isArray(p) && p[0] >= gx && p[0] <= gx + gw && p[1] >= gy && p[1] <= gy + gh
     }
     // 二采/三采的采样节点是 BanZhang_MMH3_Upscale（不是标准 KSampler）
-    const up = doc.nodes.find((n) => String(n.type ?? '') === 'BanZhang_MMH3_Upscale' && inGroup(n as { pos?: number[] }))
+    const up = doc.nodes.find(
+      (n) => String(n.type ?? '') === 'BanZhang_MMH3_Upscale' && inGroup(n as { pos?: number[] })
+    )
     if (up && Array.isArray(up.widgets_values)) {
       const w = up.widgets_values
       // [lora_file, lora_strength, 随机种子, 采样器, 调度器, 步数, 去噪强度, 音频重绘强度]

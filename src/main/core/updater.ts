@@ -84,7 +84,12 @@ export class Updater {
         autoUpdater.autoDownload = false
         autoUpdater.autoInstallOnAppQuit = true
         autoUpdater.on('update-available', (info: { version: string; releaseName?: string }) => {
-          this.set({ available: true, version: info.version, releaseName: info.releaseName ?? undefined, downloaded: false })
+          this.set({
+            available: true,
+            version: info.version,
+            releaseName: info.releaseName ?? undefined,
+            downloaded: false
+          })
         })
         autoUpdater.on('update-not-available', () => this.set({ available: false, version: app.getVersion() }))
         autoUpdater.on('download-progress', (p: { percent: number }) => this.set({ percent: Math.round(p.percent) }))

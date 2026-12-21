@@ -14,9 +14,23 @@ const STAGES: { key: StageKey; label: string; hint: string }[] = [
   { key: 'superRes', label: '超分', hint: 'RTX 超分辨率（需显卡支持）' }
 ]
 
-const COLS: { key: keyof StageSampler; label: string; width: string; hint: string; type: 'number' | 'text'; step?: number }[] = [
+const COLS: {
+  key: keyof StageSampler
+  label: string
+  width: string
+  hint: string
+  type: 'number' | 'text'
+  step?: number
+}[] = [
   { key: 'steps', label: '步数', width: 'w-24', hint: '采样迭代次数。越大越细腻，也越慢', type: 'number' },
-  { key: 'cfg', label: 'CFG', width: 'w-24', hint: '提示词遵循强度。太低发散，太高发硬，常用 1~7', type: 'number', step: 0.1 },
+  {
+    key: 'cfg',
+    label: 'CFG',
+    width: 'w-24',
+    hint: '提示词遵循强度。太低发散，太高发硬，常用 1~7',
+    type: 'number',
+    step: 0.1
+  },
   { key: 'sampler', label: '采样器', width: 'w-32', hint: '每步怎么走。常用 euler / dpmpp_2m', type: 'text' },
   {
     key: 'scheduler',
@@ -25,7 +39,14 @@ const COLS: { key: keyof StageSampler; label: string; width: string; hint: strin
     hint: '噪声怎么降。常用 simple / beta / karras；填第三方调度器（如 bong_tangent）若本机未装会自动映射到最接近的标准调度器执行',
     type: 'text'
   },
-  { key: 'denoise', label: '降噪', width: 'w-24', hint: '重绘幅度。1=完全重画，0.3~0.5=只修细节', type: 'number', step: 0.05 }
+  {
+    key: 'denoise',
+    label: '降噪',
+    width: 'w-24',
+    hint: '重绘幅度。1=完全重画，0.3~0.5=只修细节',
+    type: 'number',
+    step: 0.05
+  }
 ]
 
 export interface GenerationInfoPanelProps {
@@ -62,11 +83,15 @@ export function GenerationInfoPanel({
                 onClick={() => onToggle(s.key)}
                 title={s.hint}
                 className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs transition-colors ${
-                  on ? 'border-accent-500 bg-accent-600/20 text-accent-200' : 'border-white/10 bg-white/[0.02] text-slate-400 hover:text-slate-200'
+                  on
+                    ? 'border-accent-500 bg-accent-600/20 text-accent-200'
+                    : 'border-white/10 bg-white/[0.02] text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <span className={`relative h-4 w-7 shrink-0 rounded-full ${on ? 'bg-accent-500' : 'bg-white/15'}`}>
-                  <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${on ? 'left-3.5' : 'left-0.5'}`} />
+                  <span
+                    className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${on ? 'left-3.5' : 'left-0.5'}`}
+                  />
                 </span>
                 <span className="font-medium">{s.label}</span>
                 <span className="text-[11px] opacity-60">{s.hint}</span>
@@ -79,9 +104,7 @@ export function GenerationInfoPanel({
       {/* 采样参数表 */}
       <section className="rounded-xl border border-white/10 bg-ink-900/60 p-4">
         <div className="mb-1 text-sm font-medium text-white">采样参数</div>
-        <div className="mb-3 text-[11px] text-slate-500">
-          每个阶段各自一套；灰色占位 = 工作流原来的值，改了才覆盖
-        </div>
+        <div className="mb-3 text-[11px] text-slate-500">每个阶段各自一套；灰色占位 = 工作流原来的值，改了才覆盖</div>
 
         <table className="w-full border-separate border-spacing-y-1 text-xs">
           <thead>
@@ -111,11 +134,8 @@ export function GenerationInfoPanel({
                   {COLS.map((c) => {
                     const unsupported = c.key === 'cfg' && cfgUnsupported
                     const isCombo = c.key === 'sampler' || c.key === 'scheduler'
-                    const list = isCombo && opts
-                      ? c.key === 'sampler'
-                        ? opts.samplers ?? []
-                        : opts.schedulers ?? []
-                      : null
+                    const list =
+                      isCombo && opts ? (c.key === 'sampler' ? (opts.samplers ?? []) : (opts.schedulers ?? [])) : null
                     return (
                       <td key={c.key} className="pr-2">
                         {unsupported ? (
@@ -133,7 +153,9 @@ export function GenerationInfoPanel({
                             disabled={!on}
                             title={c.hint}
                             value={sp[c.key] ?? ''}
-                            onChange={(e) => onParam(s.key, { [c.key]: e.target.value || undefined } as Partial<StageSampler>)}
+                            onChange={(e) =>
+                              onParam(s.key, { [c.key]: e.target.value || undefined } as Partial<StageSampler>)
+                            }
                           >
                             <option value="">默认{d[c.key] !== undefined ? `（${d[c.key]}）` : ''}</option>
                             {list.map((o) => (

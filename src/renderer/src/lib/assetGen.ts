@@ -18,7 +18,8 @@ export const STYLES: StyleDef[] = [
     label: '游戏CG写实（推荐·接近真人）',
     positive:
       'AAA game CG character, semi-realistic photorealistic adult human, lifelike realistic skin texture with pores, detailed skin shading, anatomically correct adult proportions, realistic 7-to-8 heads tall body ratio, natural human anatomy, volumetric cinematic lighting, physically based rendering (PBR), Unreal Engine 5 quality, 8k ultra detailed, sharp focus',
-    negative: 'anime, cartoon, cel shading, 2d illustration, doll-like, plastic skin, flat shading, chibi, chibi style, kawaii, super deformed, SD character, big head, oversized head, small body, short legs, stubby limbs, childlike proportions, baby face, toy, figurine, bobblehead'
+    negative:
+      'anime, cartoon, cel shading, 2d illustration, doll-like, plastic skin, flat shading, chibi, chibi style, kawaii, super deformed, SD character, big head, oversized head, small body, short legs, stubby limbs, childlike proportions, baby face, toy, figurine, bobblehead'
   },
   {
     id: 'real_photo',
@@ -153,9 +154,7 @@ export function buildAssetJobInput(asset: Asset, templates: Template[], styleId?
   const desc = asset.prompt || asset.description || asset.name || ''
   const isChar = asset.kind === 'character'
   // 角色生成走专用四视图模板；非千问引擎（如 Krea2）保持原模板不变。
-  const template = isChar && /千问|Qwen/i.test(picked.name)
-    ? pickQwenFourViewTemplate(templates) ?? picked
-    : picked
+  const template = isChar && /千问|Qwen/i.test(picked.name) ? (pickQwenFourViewTemplate(templates) ?? picked) : picked
   if (isChar) {
     // 角色统一用千问 Image 2.1：出四视图（<mva> 语法 + 多角度 LoRA）
     // 顺序很关键：<mva> 触发词 → 用户描述 → 结构说明。描述写在结构说明后面
@@ -380,7 +379,10 @@ export function buildCharacterEditInput(
   // 按引擎选对应的编辑工作流（两套各自独立、功能对齐）：
   //   千问 → 千问图片编辑(全能编辑)
   //   Krea2 → 05-Krea2-图片编辑（Krea2 Edit 模型，无 QuadView LoRA，不会出四视图）
-  const template = engine === 'krea2' ? pickKrea2EditTemplate(templates) ?? pickQwenEditTemplate(templates) : pickQwenEditTemplate(templates)
+  const template =
+    engine === 'krea2'
+      ? (pickKrea2EditTemplate(templates) ?? pickQwenEditTemplate(templates))
+      : pickQwenEditTemplate(templates)
   if (!template) return null
   return {
     templateId: template.id,

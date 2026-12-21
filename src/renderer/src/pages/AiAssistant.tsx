@@ -103,7 +103,10 @@ export default function AiAssistant(): React.JSX.Element {
     } catch (err) {
       // 取消导致的 reject 同样不写历史（主进程正常路径返回 cancelled，这里只是兜底）
       if (wasCancelled() || /AI 对话已取消/.test(String((err as Error).message ?? err))) return
-      const failed: AiChatMessage[] = [...next, { role: 'assistant', content: `⚠️ ${String((err as Error).message ?? err)}` }]
+      const failed: AiChatMessage[] = [
+        ...next,
+        { role: 'assistant', content: `⚠️ ${String((err as Error).message ?? err)}` }
+      ]
       setMessages(failed)
       await saveChat(failed)
     } finally {
@@ -203,9 +206,7 @@ export default function AiAssistant(): React.JSX.Element {
                 )}
                 <div
                   className={`max-w-[78%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
-                    m.role === 'user'
-                      ? 'bg-accent-600 text-white'
-                      : 'bg-ink-850 text-slate-200'
+                    m.role === 'user' ? 'bg-accent-600 text-white' : 'bg-ink-850 text-slate-200'
                   }`}
                 >
                   {m.content}
@@ -257,12 +258,20 @@ export default function AiAssistant(): React.JSX.Element {
                 }}
               />
               {sending ? (
-                <button className="btn-ghost h-[44px] text-rose-300" onClick={stop} title="停止当前对话（不会保留半截回复）">
+                <button
+                  className="btn-ghost h-[44px] text-rose-300"
+                  onClick={stop}
+                  title="停止当前对话（不会保留半截回复）"
+                >
                   <Square size={15} />
                   停止
                 </button>
               ) : (
-                <button className="btn-primary h-[44px]" disabled={keyMissing || !input.trim()} onClick={() => void send()}>
+                <button
+                  className="btn-primary h-[44px]"
+                  disabled={keyMissing || !input.trim()}
+                  onClick={() => void send()}
+                >
                   <Send size={15} />
                   发送
                 </button>

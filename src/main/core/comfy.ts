@@ -72,7 +72,15 @@ export class ComfyClient extends EventEmitter {
         raw
       }
     } catch {
-      return { online: false, version: '', gpu: null, ram: null, cpuAvailable: false, queueRemaining: 0, queueRunning: 0 }
+      return {
+        online: false,
+        version: '',
+        gpu: null,
+        ram: null,
+        cpuAvailable: false,
+        queueRemaining: 0,
+        queueRunning: 0
+      }
     }
   }
 

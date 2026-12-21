@@ -56,7 +56,9 @@ export async function convertUiToApi(
     keepSuperRes?: boolean
     /** 各阶段开关：关闭的阶段节点会被真正删除（含其下游），不再执行、不再播报提示音 */
     stages?: StageFlags
-    stageParams?: Partial<Record<StageKey, { steps?: number; cfg?: number; sampler?: string; scheduler?: string; denoise?: number }>>
+    stageParams?: Partial<
+      Record<StageKey, { steps?: number; cfg?: number; sampler?: string; scheduler?: string; denoise?: number }>
+    >
   } = {}
 ): Promise<Record<string, { class_type: string; inputs: Record<string, unknown> }>> {
   const base = `${settings.protocol}://${settings.host}:${settings.port}`
@@ -96,13 +98,18 @@ export async function convertUiToApi(
   //    必须顺着它「同类型的第一个输入」往上找真正的源头，否则下游会指向一个
   //    不存在的节点 id，ComfyUI 校验时报 "Exception when validating inner node: '431'"，
   //    然后整条输出被丢弃 —— 表现就是"执行成功但零产物"。
-  const nodesById = new Map(ui.nodes.map((x) => [String(x.id), x as unknown as {
-    id: number | string; inputs?: { type?: string; link?: number | null }[]; outputs?: { type?: string }[]
-  }]))
+  const nodesById = new Map(
+    ui.nodes.map((x) => [
+      String(x.id),
+      x as unknown as {
+        id: number | string
+        inputs?: { type?: string; link?: number | null }[]
+        outputs?: { type?: string }[]
+      }
+    ])
+  )
   const bypassedIds = new Set(
-    ui.nodes
-      .filter((x) => Number((x as unknown as { mode?: number }).mode) === 4)
-      .map((x) => String(x.id))
+    ui.nodes.filter((x) => Number((x as unknown as { mode?: number }).mode) === 4).map((x) => String(x.id))
   )
   const resolveBypassedLink = (linkId: number): [string, number] | null => {
     let cur = linkMap.get(linkId)
@@ -195,7 +202,7 @@ export async function convertUiToApi(
   }
   const hasStageFlags = Boolean(opts.stages)
   if (hasStageFlags) {
-    const groups = ((ui as unknown as { groups?: { title?: string; bounding?: number[] }[] }).groups ?? [])
+    const groups = (ui as unknown as { groups?: { title?: string; bounding?: number[] }[] }).groups ?? []
     for (const g of groups) {
       const st = stageOfTitle(String(g.title ?? ''))
       if (!st || stages[st]) continue // 开启的阶段保留
@@ -235,7 +242,7 @@ export async function convertUiToApi(
 
   // 按分组套用各阶段采样参数（一采/二采/三采/超分 各自一套）
   if (opts.stageParams) {
-    const groups = ((ui as unknown as { groups?: { title?: string; bounding?: number[] }[] }).groups ?? [])
+    const groups = (ui as unknown as { groups?: { title?: string; bounding?: number[] }[] }).groups ?? []
     for (const n of ui.nodes) {
       const pos = (n as unknown as { pos?: number[] }).pos
       if (!Array.isArray(pos)) continue
@@ -286,7 +293,8 @@ export async function convertUiToApi(
         }
       }
       if (cfg.denoise !== undefined) {
-        for (const k of isUpscale ? ['去噪强度', 'denoise'] : ['denoise']) if (k in node.inputs) node.inputs[k] = cfg.denoise
+        for (const k of isUpscale ? ['去噪强度', 'denoise'] : ['denoise'])
+          if (k in node.inputs) node.inputs[k] = cfg.denoise
       }
     }
   }

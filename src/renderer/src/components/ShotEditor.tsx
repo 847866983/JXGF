@@ -22,11 +22,13 @@ const groups: { kind: AssetKind; label: string }[] = [
 export function ShotEditor({
   shot,
   assets,
-  onSave
+  onSave,
+  onDirtyChange
 }: {
   shot: Shot
   assets: Asset[]
   onSave: (patch: ShotPatch) => void
+  onDirtyChange?: (dirty: boolean) => void
 }): React.JSX.Element {
   const [title, setTitle] = useState(shot.title)
   const [description, setDescription] = useState(shot.description)
@@ -37,7 +39,10 @@ export function ShotEditor({
   const [assetIds, setAssetIds] = useState<string[]>(shot.assetIds)
   const [characterNotes, setCharacterNotes] = useState<Record<string, string>>(shot.characterNotes ?? {})
 
+  const markDirty = (): void => onDirtyChange?.(true)
+
   const toggleAsset = (id: string): void => {
+    markDirty()
     setAssetIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
 
@@ -61,7 +66,15 @@ export function ShotEditor({
   }
 
   return (
-    <div className="space-y-3">
+    <div
+      className="space-y-3"
+      onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault()
+          submit()
+        }
+      }}
+    >
       <div className="flex items-center gap-2">
         <span className="text-sm font-semibold text-white">分镜 {shot.index}</span>
         <ShotStatusBadge status={shot.status} />
@@ -70,7 +83,14 @@ export function ShotEditor({
 
       <div>
         <label className="label">标题</label>
-        <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input
+          className="field"
+          value={title}
+          onChange={(e) => {
+            markDirty()
+            setTitle(e.target.value)
+          }}
+        />
       </div>
 
       <div>
@@ -78,7 +98,10 @@ export function ShotEditor({
         <textarea
           className="field min-h-[120px] resize-y leading-relaxed"
           value={description}
-          onChange={(e) => setDescription(e.target.value)}
+          onChange={(e) => {
+            markDirty()
+            setDescription(e.target.value)
+          }}
         />
       </div>
 
@@ -87,7 +110,10 @@ export function ShotEditor({
         <textarea
           className="field min-h-[200px] resize-y leading-relaxed"
           value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
+          onChange={(e) => {
+            markDirty()
+            setPrompt(e.target.value)
+          }}
           placeholder="详细描述要生成的视频画面：主体、动作、镜头、光影、风格等，用于 H3 视频生成"
         />
         <div className="mt-1 text-[11px] text-slate-600">
@@ -100,13 +126,23 @@ export function ShotEditor({
         <textarea
           className="field min-h-[48px] resize-y"
           value={dialogue}
-          onChange={(e) => setDialogue(e.target.value)}
+          onChange={(e) => {
+            markDirty()
+            setDialogue(e.target.value)
+          }}
         />
       </div>
 
       <div>
         <label className="label">运镜</label>
-        <input className="field" value={camera} onChange={(e) => setCamera(e.target.value)} />
+        <input
+          className="field"
+          value={camera}
+          onChange={(e) => {
+            markDirty()
+            setCamera(e.target.value)
+          }}
+        />
       </div>
 
       <div>
@@ -116,7 +152,10 @@ export function ShotEditor({
           min={1}
           className="field"
           value={duration}
-          onChange={(e) => setDuration(Number(e.target.value))}
+          onChange={(e) => {
+            markDirty()
+            setDuration(Number(e.target.value))
+          }}
         />
       </div>
 
@@ -155,9 +194,10 @@ export function ShotEditor({
                                 : '本镜中的位置/状态（可选）'
                             }
                             value={characterNotes[a.id] ?? ''}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              markDirty()
                               setCharacterNotes((prev) => ({ ...prev, [a.id]: e.target.value }))
-                            }
+                            }}
                           />
                         )}
                       </div>
@@ -167,9 +207,7 @@ export function ShotEditor({
               </div>
             )
           })}
-          {assets.length === 0 && (
-            <div className="text-xs text-slate-500">暂无资产，去「资产管理」创建</div>
-          )}
+          {assets.length === 0 && <div className="text-xs text-slate-500">暂无资产，去「资产管理」创建</div>}
         </div>
       </div>
 

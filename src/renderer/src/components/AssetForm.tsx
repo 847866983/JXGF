@@ -25,11 +25,13 @@ function parseTags(text: string): string[] {
 export function AssetForm({
   initial,
   submitId,
-  onSubmit
+  onSubmit,
+  onDirtyChange
 }: {
   initial: Asset | null
   submitId?: string
   onSubmit: (data: AssetFormData) => void
+  onDirtyChange?: (dirty: boolean) => void
 }): React.JSX.Element {
   const [name, setName] = useState(initial?.name ?? '')
   const [kind, setKind] = useState<AssetKind>(initial?.kind ?? 'character')
@@ -38,6 +40,7 @@ export function AssetForm({
   const [description, setDescription] = useState(initial?.description ?? '')
   const [prompt, setPrompt] = useState(initial?.prompt ?? '')
   const [negative, setNegative] = useState(initial?.negative ?? '')
+  const markDirty = (): void => onDirtyChange?.(true)
 
   const submit = (e: FormEvent): void => {
     e.preventDefault()
@@ -53,13 +56,26 @@ export function AssetForm({
   }
 
   return (
-    <form id={submitId} onSubmit={submit} className="space-y-4">
+    <form
+      id={submitId}
+      onSubmit={submit}
+      className="space-y-4"
+      onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault()
+          e.currentTarget.requestSubmit()
+        }
+      }}
+    >
       <div>
         <label className="label">名称 *</label>
         <input
           className="field"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => {
+            markDirty()
+            setName(e.target.value)
+          }}
           placeholder="例如：沈砚"
         />
       </div>
@@ -71,7 +87,10 @@ export function AssetForm({
             <button
               key={k}
               type="button"
-              onClick={() => setKind(k)}
+              onClick={() => {
+                markDirty()
+                setKind(k)
+              }}
               className={`rounded-lg border px-3 py-1.5 text-sm transition-colors ${
                 kind === k
                   ? 'border-accent/60 bg-accent-600/15 text-accent-400'
@@ -89,7 +108,10 @@ export function AssetForm({
         <input
           className="field"
           value={alias}
-          onChange={(e) => setAlias(e.target.value)}
+          onChange={(e) => {
+            markDirty()
+            setAlias(e.target.value)
+          }}
           placeholder="可留空"
         />
       </div>
@@ -99,7 +121,10 @@ export function AssetForm({
         <input
           className="field"
           value={tagsText}
-          onChange={(e) => setTagsText(e.target.value)}
+          onChange={(e) => {
+            markDirty()
+            setTagsText(e.target.value)
+          }}
           placeholder="男主, 清冷, 民国"
         />
       </div>
@@ -109,7 +134,10 @@ export function AssetForm({
         <textarea
           className="field min-h-[64px] resize-y"
           value={description}
-          onChange={(e) => setDescription(e.target.value)}
+          onChange={(e) => {
+            markDirty()
+            setDescription(e.target.value)
+          }}
         />
       </div>
 
@@ -118,7 +146,10 @@ export function AssetForm({
         <textarea
           className="field min-h-[80px] resize-y"
           value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
+          onChange={(e) => {
+            markDirty()
+            setPrompt(e.target.value)
+          }}
         />
       </div>
 
@@ -127,7 +158,10 @@ export function AssetForm({
         <textarea
           className="field min-h-[64px] resize-y"
           value={negative}
-          onChange={(e) => setNegative(e.target.value)}
+          onChange={(e) => {
+            markDirty()
+            setNegative(e.target.value)
+          }}
         />
       </div>
     </form>

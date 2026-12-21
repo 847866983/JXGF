@@ -108,9 +108,7 @@ export default function Memory(): React.JSX.Element {
                 setSelectedKey(e.key)
               }}
               className={`flex w-full items-start gap-2 rounded-lg px-3 py-2.5 text-left transition-colors ${
-                selectedKey === e.key
-                  ? 'bg-accent-600/15 text-accent-400'
-                  : 'text-slate-300 hover:bg-white/[0.05]'
+                selectedKey === e.key ? 'bg-accent-600/15 text-accent-400' : 'text-slate-300 hover:bg-white/[0.05]'
               }`}
             >
               <BookOpen size={15} className="mt-0.5 shrink-0" />
@@ -181,6 +179,12 @@ export default function Memory(): React.JSX.Element {
                   onChange={(e) => {
                     setContent(e.target.value)
                     setDirty(true)
+                  }}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                      e.preventDefault()
+                      if (!loading) void save()
+                    }
                   }}
                 />
               )}

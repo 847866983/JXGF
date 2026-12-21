@@ -63,7 +63,10 @@ export const PRESETS: GenerationPreset[] = [
 ]
 
 export function presetFor(vramMB: number): GenerationPreset {
-  return PRESETS.find((p) => vramMB >= p.minVramMB && (p.maxVramMB === null || vramMB <= p.maxVramMB)) ?? PRESETS[PRESETS.length - 1]
+  return (
+    PRESETS.find((p) => vramMB >= p.minVramMB && (p.maxVramMB === null || vramMB <= p.maxVramMB)) ??
+    PRESETS[PRESETS.length - 1]
+  )
 }
 
 export function buildHardwareReport(gpu: GpuInfo): HardwareReport {

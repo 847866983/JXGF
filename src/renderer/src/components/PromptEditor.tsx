@@ -84,8 +84,7 @@ export function PromptEditor({
     return () => ta.removeEventListener('scroll', fn)
   }, [])
 
-  const shared =
-    'w-full resize-y font-mono text-xs leading-relaxed whitespace-pre-wrap break-words p-2 box-border'
+  const shared = 'w-full resize-y font-mono text-xs leading-relaxed whitespace-pre-wrap break-words p-2 box-border'
 
   return (
     <div className={`relative ${className}`} style={{ minHeight }}>

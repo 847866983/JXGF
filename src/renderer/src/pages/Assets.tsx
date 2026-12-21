@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { BookText, Image, Layers, Plus } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { BookText, Image, Layers, Plus, Upload } from 'lucide-react'
 import type { Asset, AssetKind } from '@shared/types'
+import { pushTrashEntry } from '@shared/trash'
 import { useApp } from '../store/app'
 import { EmptyState, PageHeader } from '../components/ui'
 import { AssetCard } from '../components/AssetCard'
+import { kindLabel } from '../components/badges'
 import { AssetForm, type AssetFormData } from '../components/AssetForm'
 import { AssetGenerateDialog } from '../components/AssetGenerateDialog'
 import { CharacterAssetWizard } from '../components/CharacterAssetWizard'
@@ -27,6 +30,7 @@ const tabs: { id: Filter; label: string }[] = [
 export default function Assets(): React.JSX.Element {
   const project = useApp((s) => s.project)
   const refreshJobs = useApp((s) => s.refreshJobs)
+  const pushNotice = useApp((s) => s.pushNotice)
 
   // 后台生成轮询：有任务在跑时每 5 秒刷新任务列表。
   // ⚠️ 不要在这里 openProject 重读工程——done 事件会带最新工程快照自动刷新（App.tsx），
@@ -43,11 +47,21 @@ export default function Assets(): React.JSX.Element {
   const [formOpen, setFormOpen] = useState(false)
   const [delMsg, setDelMsg] = useState<string | null>(null)
   const [editing, setEditing] = useState<Asset | null>(null)
+  const [formDirty, setFormDirty] = useState(false)
+  const [pendingDiscard, setPendingDiscard] = useState(false)
   const [generating, setGenerating] = useState<Asset | null>(null)
   const [wizardAsset, setWizardAsset] = useState<Asset | null>(null)
   const [batchOpen, setBatchOpen] = useState(false)
   const [scriptOpen, setScriptOpen] = useState(false)
-  const [query, setQuery] = useState('')
+  const [importingImages, setImportingImages] = useState(false)
+  const [searchParams] = useSearchParams()
+  const queryParam = searchParams.get('q') ?? ''
+  const [query, setQuery] = useState(queryParam)
+
+  // 全局搜索跳到资产页时自动填入搜索词
+  useEffect(() => {
+    if (queryParam) setQuery(queryParam)
+  }, [queryParam])
   /** 待确认删除的资产（非 null 时渲染确认弹窗） */
   const [assetToDelete, setAssetToDelete] = useState<Asset | null>(null)
   /** 删除进行中：防止连点触发两次删除 */
@@ -57,9 +71,9 @@ export default function Assets(): React.JSX.Element {
     return (
       <div>
         <PageHeader title="资产管理" desc="角色 / 场景 / 道具的统一资产库，供所有剧本共享" />
-      {delMsg && (
-        <div className="mx-8 mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-300">{delMsg}</div>
-      )}
+        {delMsg && (
+          <div className="mx-8 mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-300">{delMsg}</div>
+        )}
         <div className="px-8 pb-8">
           <NoProject />
         </div>
@@ -80,20 +94,56 @@ export default function Assets(): React.JSX.Element {
           (a.tags ?? []).some((t) => t.toLowerCase().includes(q))
       )
     : byKind
-  const countOf = (f: Filter): number =>
-    f === 'all' ? assets.length : assets.filter((a) => a.kind === f).length
+  const countOf = (f: Filter): number => (f === 'all' ? assets.length : assets.filter((a) => a.kind === f).length)
 
   /** 取 store 里的最新资产（避免重开弹窗时用到过期快照） */
-  const freshAsset = (id: string): Asset | null =>
-    useApp.getState().project?.assets.find((a) => a.id === id) ?? null
+  const freshAsset = (id: string): Asset | null => useApp.getState().project?.assets.find((a) => a.id === id) ?? null
+
+  /** 选择本地图片并直接创建资产：当前筛选为角色/场景/道具时按该类型建，否则默认角色 */
+  const importLocalImages = async (): Promise<void> => {
+    if (importingImages) return
+    setImportingImages(true)
+    try {
+      const r = await window.api.mediaImportImages()
+      if (r.cancelled || !r.files?.length) return
+      const kind: AssetKind = filter === 'all' ? 'character' : filter
+      const now = new Date().toISOString()
+      await persistProject((draft) => {
+        for (const f of r.files) {
+          draft.assets.push({
+            id: crypto.randomUUID(),
+            name: (f.name || '本地图片').slice(0, 80),
+            kind,
+            alias: '',
+            tags: [],
+            description: '',
+            prompt: '',
+            negative: '',
+            coverFile: f.file,
+            images: [f.file],
+            versions: [],
+            createdAt: now,
+            updatedAt: now
+          })
+        }
+      })
+      pushNotice('ok', `已导入 ${r.files.length} 张本地图片为${kindLabel[kind]}资产，可直接编辑或用于分镜参考`)
+    } catch (err) {
+      pushNotice('danger', `导入本地图片失败：${String((err as Error)?.message ?? err)}`)
+    } finally {
+      setImportingImages(false)
+    }
+  }
 
   const openCreate = (): void => {
     setEditing(null)
+    setFormDirty(false)
     setFormOpen(true)
   }
 
   const openEdit = (asset: Asset): void => {
     setEditing(asset)
+    setFormDirty(false)
     setFormOpen(true)
   }
 
@@ -109,6 +159,16 @@ export default function Assets(): React.JSX.Element {
   const closeForm = (): void => {
     setFormOpen(false)
     setEditing(null)
+    setFormDirty(false)
+  }
+
+  /** 关闭编辑弹窗：有未保存修改时先确认，避免误点遮罩/取消丢失输入 */
+  const requestCloseForm = (): void => {
+    if (formDirty) {
+      setPendingDiscard(true)
+      return
+    }
+    closeForm()
   }
 
   const handleSubmit = async (data: AssetFormData): Promise<void> => {
@@ -186,12 +246,17 @@ export default function Assets(): React.JSX.Element {
     deleteBusy.current = true
     setAssetToDelete(null)
     try {
-      const files = asset.images
       await persistProject((draft) => {
+        // 软删除：连完整快照放进工程回收站，磁盘图片暂不删除，恢复后仍可用
+        pushTrashEntry(draft, {
+          id: crypto.randomUUID(),
+          kind: 'asset',
+          label: asset.name || '未命名资产',
+          deletedAt: new Date().toISOString(),
+          asset: structuredClone(asset)
+        })
         draft.assets = draft.assets.filter((a) => a.id !== asset.id)
       })
-      // 删资产后清理磁盘文件（主进程会检查是否被其它资产/分镜引用）
-      for (const f of files) void window.api.mediaDeleteFile(f)
       closeForm()
     } finally {
       deleteBusy.current = false
@@ -221,7 +286,8 @@ export default function Assets(): React.JSX.Element {
       })
       // 清理磁盘文件（主进程以磁盘上的 project.json 为准，扫描全部工程后删除）
       const del = await window.api.mediaDeleteFile(img)
-      if (!del.deleted) setDelMsg(`图片已从项目移除，但磁盘文件删除失败：${del.reason ?? '未知原因'}。可稍后重试或手动删除。`)
+      if (!del.deleted)
+        setDelMsg(`图片已从项目移除，但磁盘文件删除失败：${del.reason ?? '未知原因'}。可稍后重试或手动删除。`)
       else setDelMsg(null)
     } catch (err) {
       setDelMsg(`删除失败：${String((err as Error)?.message ?? err)}`)
@@ -243,6 +309,15 @@ export default function Assets(): React.JSX.Element {
               <BookText size={15} />
               导入剧本
             </button>
+            <button
+              className="btn-ghost"
+              disabled={importingImages}
+              onClick={() => void importLocalImages()}
+              title={`选择本地图片创建资产（当前：${filter === 'all' ? '默认角色' : kindLabel[filter]}）`}
+            >
+              <Upload size={15} />
+              {importingImages ? '导入中…' : '导入本地图片'}
+            </button>
             <button className="btn-ghost" onClick={() => setBatchOpen(true)}>
               <Layers size={15} />
               一键生成
@@ -259,7 +334,9 @@ export default function Assets(): React.JSX.Element {
         {delMsg && (
           <div className="mb-3 flex items-start justify-between gap-3 rounded-lg bg-emerald-500/10 px-3 py-2 text-[11px] leading-relaxed text-emerald-300">
             <span>{delMsg}</span>
-            <button className="shrink-0 text-emerald-400/70 hover:text-emerald-200" onClick={() => setDelMsg(null)}>✕</button>
+            <button className="shrink-0 text-emerald-400/70 hover:text-emerald-200" onClick={() => setDelMsg(null)}>
+              ✕
+            </button>
           </div>
         )}
         <div className="mb-4 flex items-center justify-between gap-3">
@@ -308,20 +385,19 @@ export default function Assets(): React.JSX.Element {
       {formOpen && (
         <Modal
           title={editing ? '编辑资产' : '新建资产'}
-          onClose={closeForm}
+          onClose={requestCloseForm}
           footer={
             <>
               {editing && (
-                <button
-                  className="btn-ghost text-rose-300 hover:bg-rose-500/10"
-                  onClick={() => handleDelete(editing)}
-                >
+                <button className="btn-ghost text-rose-300 hover:bg-rose-500/10" onClick={() => handleDelete(editing)}>
                   删除
                 </button>
               )}
               {editingLive && (
                 <button
                   className="btn-ghost"
+                  disabled={formDirty}
+                  title={formDirty ? '资产信息有未保存修改，请先保存再生成' : '生成 / 再生成图'}
                   onClick={() => {
                     const a = editingLive
                     setFormOpen(false) // 关掉编辑弹窗，避免被生成弹窗遮挡
@@ -336,7 +412,7 @@ export default function Assets(): React.JSX.Element {
                   生成 / 再生成图
                 </button>
               )}
-              <button className="btn-ghost" onClick={closeForm}>
+              <button className="btn-ghost" onClick={requestCloseForm}>
                 取消
               </button>
               <button className="btn-primary" type="submit" form="asset-form">
@@ -390,7 +466,13 @@ export default function Assets(): React.JSX.Element {
               </div>
             </div>
           )}
-          <AssetForm initial={editing} submitId="asset-form" onSubmit={(d) => void handleSubmit(d)} />
+          <AssetForm
+            key={editing?.id ?? 'new'}
+            initial={editing}
+            submitId="asset-form"
+            onSubmit={(d) => void handleSubmit(d)}
+            onDirtyChange={setFormDirty}
+          />
         </Modal>
       )}
 
@@ -422,18 +504,30 @@ export default function Assets(): React.JSX.Element {
       {batchOpen && <AssetBatchGenerateDialog onClose={() => setBatchOpen(false)} />}
 
       {scriptOpen && (
-        <ScriptImportDialog
-          onClose={() => setScriptOpen(false)}
-          onImport={(chars) => handleImportCharacters(chars)}
+        <ScriptImportDialog onClose={() => setScriptOpen(false)} onImport={(chars) => handleImportCharacters(chars)} />
+      )}
+
+      {pendingDiscard && (
+        <ConfirmDialog
+          title="放弃未保存修改"
+          message="资产信息还有未保存的修改，关闭后会丢失。确定放弃吗？"
+          confirmText="放弃修改"
+          cancelText="继续编辑"
+          danger
+          onConfirm={() => {
+            setPendingDiscard(false)
+            closeForm()
+          }}
+          onCancel={() => setPendingDiscard(false)}
         />
       )}
 
-      {/* 删除整个资产卡的确认（级联删除磁盘图片，不可撤销） */}
+      {/* 删除整个资产卡：移入工程回收站，可恢复 */}
       {assetToDelete && (
         <ConfirmDialog
           title="删除资产卡"
-          message={`确定删除整个「${assetToDelete.name}」角色卡吗？\n其下 ${(assetToDelete.images ?? []).length} 张图片会一并从项目和磁盘移除，此操作无法撤销。`}
-          confirmText="删除资产卡"
+          message={`确定删除整个「${assetToDelete.name}」资产卡吗？\n其下 ${(assetToDelete.images ?? []).length} 张图片会保留在回收站快照中，可在「回收站」恢复。`}
+          confirmText="移入回收站"
           cancelText="取消"
           danger
           onConfirm={() => void confirmDeleteAsset(assetToDelete)}

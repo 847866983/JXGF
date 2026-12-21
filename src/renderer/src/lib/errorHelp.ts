@@ -20,18 +20,26 @@ export function explainError(raw: string | null | undefined): ErrorHelp | null {
   // `Node 'Label (rgthree)' not found` 也含 "not found"，先匹配模型会把节点错误
   // 误报成「缺少模型」，把人带到错误的方向。
   if (
-    /missing_node_type|node.*not found|unknown node|class_type.*not found|missing node|cannot import|failed to import|no module named/.test(m)
+    /missing_node_type|node.*not found|unknown node|class_type.*not found|missing node|cannot import|failed to import|no module named/.test(
+      m
+    )
   ) {
     return {
       reason: '缺少节点/插件（工作流用到的自定义节点没装，或是纯界面节点被误提交）',
-      suggestion: '自定义节点缺失：把对应节点包放进 ComfyUI/custom_nodes 后重启 ComfyUI。若提示的是 Label/Reroute/Note 这类界面节点，属于转换问题，更新软件即可。'
+      suggestion:
+        '自定义节点缺失：把对应节点包放进 ComfyUI/custom_nodes 后重启 ComfyUI。若提示的是 Label/Reroute/Note 这类界面节点，属于转换问题，更新软件即可。'
     }
   }
   // 找不到模型/文件
-  if (/value not in list|no such file|cannot find|file.*does not exist|missing.*(model|safetensors|ckpt)|model.*not found/.test(m)) {
+  if (
+    /value not in list|no such file|cannot find|file.*does not exist|missing.*(model|safetensors|ckpt)|model.*not found/.test(
+      m
+    )
+  ) {
     return {
       reason: '缺少模型或文件（工作流引用的模型不在 ComfyUI 里）',
-      suggestion: '确认 ComfyUI 的 models 目录里放对了文件（注意子目录层级要和模型名一致），或在设置里检查模型路径后重试。'
+      suggestion:
+        '确认 ComfyUI 的 models 目录里放对了文件（注意子目录层级要和模型名一致），或在设置里检查模型路径后重试。'
     }
   }
   // 续拍存档 / 链式登记
@@ -52,7 +60,8 @@ export function explainError(raw: string | null | undefined): ErrorHelp | null {
   if (/division by zero|zero division|除以零|denoise.*0/i.test(m)) {
     return {
       reason: '放大重绘参数非法（去噪强度/步数为 0，导致除零）',
-      suggestion: '在「导演台 → 段参数 → 放大重绘」里把「去噪强度」设为 0.05 以上、「重绘步数」≥1 后重试；这是已知问题，新版已自动修正。'
+      suggestion:
+        '在「导演台 → 段参数 → 放大重绘」里把「去噪强度」设为 0.05 以上、「重绘步数」≥1 后重试；这是已知问题，新版已自动修正。'
     }
   }
   // SelfLift 分段步数

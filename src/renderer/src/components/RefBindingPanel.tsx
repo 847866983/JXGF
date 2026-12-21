@@ -65,10 +65,13 @@ export function RefBindingPanel({
         <div className="mb-0.5 flex items-center gap-2">
           <Link2 size={13} className="text-accent-400" />
           <span className="text-[11px] font-medium text-slate-200">参考图绑定</span>
-          <span className="ml-auto text-[11px] text-slate-500">{usedCount}/{picks.length} 已绑定</span>
+          <span className="ml-auto text-[11px] text-slate-500">
+            {usedCount}/{picks.length} 已绑定
+          </span>
         </div>
         <p className="mb-2 text-[11px] leading-relaxed text-slate-500">
-          在提示词里写<strong className="font-medium text-slate-300">名字</strong>即可调用对应参考图，点下面的按钮自动写入。
+          在提示词里写<strong className="font-medium text-slate-300">名字</strong>
+          即可调用对应参考图，点下面的按钮自动写入。
         </p>
 
         {picks.length === 0 ? (
@@ -90,7 +93,10 @@ export function RefBindingPanel({
                   {p.image ? (
                     <img src={p.image} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
                   ) : (
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-white/[0.05] text-slate-600" title="该资产还没有图片，生成前需先生成">
+                    <span
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-white/[0.05] text-slate-600"
+                      title="该资产还没有图片，生成前需先生成"
+                    >
                       <ImageIcon size={13} />
                     </span>
                   )}
@@ -181,9 +187,7 @@ export function RefBindingPanel({
         <button
           onClick={() => onToggleAlias(!aliasMode)}
           className={`rounded px-2 py-0.5 text-[11px] transition-colors ${
-            aliasMode
-              ? 'bg-emerald-600/25 text-emerald-300'
-              : 'bg-amber-600/20 text-amber-300 hover:bg-amber-600/35'
+            aliasMode ? 'bg-emerald-600/25 text-emerald-300' : 'bg-amber-600/20 text-amber-300 hover:bg-amber-600/35'
           }`}
           title="开启后，提示词里写资产名会自动调用对应参考图；关闭则名字不生效"
         >
@@ -198,7 +202,8 @@ export function RefBindingPanel({
       )}
       {aliasMode && prompt.trim().length > 0 && picks.length > 0 && picks.every((p) => !p.used) && (
         <div className="rounded bg-amber-500/10 px-2 py-1.5 text-[11px] leading-relaxed text-amber-300/90">
-          提示词里还没写这些资产的名字 —— 按 H3「写了才送」的规则，这些参考图这次不会被送进模型。点上面的「绑定」把名字写进去。
+          提示词里还没写这些资产的名字 —— 按
+          H3「写了才送」的规则，这些参考图这次不会被送进模型。点上面的「绑定」把名字写进去。
         </div>
       )}
     </div>

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, protocol , dialog } from 'electron'
+import { app, BrowserWindow, ipcMain, shell, protocol, dialog } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -25,6 +25,7 @@ import { exportProjectToFile, importProjectFromFile } from './core/project-archi
 import { listMemory, readMemory, writeMemory, appendMemory } from './core/memory'
 import { AiAssistant } from './core/ai-assistant'
 import { defaultAiConfig, normalizeAiConfig, type AiConfig } from '../shared/ai'
+import { mediaFilesOfTrashEntry } from '../shared/trash'
 import { Updater } from './core/updater'
 
 let mainWindow: BrowserWindow | null = null
@@ -128,6 +129,10 @@ function collectMediaRefs(proj: Project): Set<string> {
     const ref = (s as { refImage?: string }).refImage
     if (ref) refs.add(path.resolve(ref).toLowerCase())
   }
+  // 回收站条目仍持有媒体文件（资产图/分镜产物），清理孤儿文件时不能误删
+  for (const entry of proj.trash ?? []) {
+    for (const f of mediaFilesOfTrashEntry(entry)) refs.add(path.resolve(f).toLowerCase())
+  }
   return refs
 }
 
@@ -144,32 +149,46 @@ function registerIpc(): void {
     //   command = 本软件 exe；env.ELECTRON_RUN_AS_NODE=1 让它以纯 Node 模式运行；
     //   args = MCP server 脚本。路径均由运行时推导，换电脑自动适配。
     // 开发版：直接调系统 node 跑 .ts。
-    const mcp =
-      app.isPackaged
-        ? {
-            command: process.execPath,
-            args: [mcpScript],
-            env: { ELECTRON_RUN_AS_NODE: '1', JXGF_PROJECTS: projectsDir, JXGF_SKILLS: path.join(process.resourcesPath, 'skills') },
-            script: mcpScript,
-            projectsDir,
-            httpUrl: 'http://127.0.0.1:17890/mcp',
-            httpCommand: process.execPath,
-            httpArgs: [mcpScript],
-            httpEnv: { ELECTRON_RUN_AS_NODE: '1', JXGF_MCP_HTTP: '1', JXGF_MCP_PORT: '17890', JXGF_PROJECTS: projectsDir, JXGF_SKILLS: path.join(process.resourcesPath, 'skills') },
-            note: '无需安装 Node：使用软件自带的运行时'
-          }
-        : {
-            command: 'node',
-            args: ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', mcpScript],
-            env: { JXGF_PROJECTS: projectsDir, JXGF_SKILLS: path.join(app.getAppPath(), 'skills') },
-            script: mcpScript,
-            projectsDir,
-            httpUrl: 'http://127.0.0.1:17890/mcp',
-            httpCommand: 'node',
-            httpArgs: ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', mcpScript],
-            httpEnv: { JXGF_MCP_HTTP: '1', JXGF_MCP_PORT: '17890', JXGF_PROJECTS: projectsDir, JXGF_SKILLS: path.join(app.getAppPath(), 'skills') },
-            note: '开发模式：使用系统 Node 运行 TypeScript 源码'
-          }
+    const mcp = app.isPackaged
+      ? {
+          command: process.execPath,
+          args: [mcpScript],
+          env: {
+            ELECTRON_RUN_AS_NODE: '1',
+            JXGF_PROJECTS: projectsDir,
+            JXGF_SKILLS: path.join(process.resourcesPath, 'skills')
+          },
+          script: mcpScript,
+          projectsDir,
+          httpUrl: 'http://127.0.0.1:17890/mcp',
+          httpCommand: process.execPath,
+          httpArgs: [mcpScript],
+          httpEnv: {
+            ELECTRON_RUN_AS_NODE: '1',
+            JXGF_MCP_HTTP: '1',
+            JXGF_MCP_PORT: '17890',
+            JXGF_PROJECTS: projectsDir,
+            JXGF_SKILLS: path.join(process.resourcesPath, 'skills')
+          },
+          note: '无需安装 Node：使用软件自带的运行时'
+        }
+      : {
+          command: 'node',
+          args: ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', mcpScript],
+          env: { JXGF_PROJECTS: projectsDir, JXGF_SKILLS: path.join(app.getAppPath(), 'skills') },
+          script: mcpScript,
+          projectsDir,
+          httpUrl: 'http://127.0.0.1:17890/mcp',
+          httpCommand: 'node',
+          httpArgs: ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', mcpScript],
+          httpEnv: {
+            JXGF_MCP_HTTP: '1',
+            JXGF_MCP_PORT: '17890',
+            JXGF_PROJECTS: projectsDir,
+            JXGF_SKILLS: path.join(app.getAppPath(), 'skills')
+          },
+          note: '开发模式：使用系统 Node 运行 TypeScript 源码'
+        }
 
     return {
       name: '镜序工坊',
@@ -188,11 +207,7 @@ function registerIpc(): void {
     const s = settings ?? project?.settings.comfy ?? { host: '127.0.0.1', port: 8188, protocol: 'http' }
     const client = makeClient(s)
     // 并行拉取，避免多次请求串行叠加拖慢状态刷新
-    const [stats, q, vram] = await Promise.all([
-      client.systemStats(),
-      client.queueStatus(),
-      nvidiaVramUsage()
-    ])
+    const [stats, q, vram] = await Promise.all([client.systemStats(), client.queueStatus(), nvidiaVramUsage()])
     if (stats.online) {
       stats.queueRemaining = q.queueRemaining
       stats.queueRunning = q.queueRunning
@@ -201,7 +216,7 @@ function registerIpc(): void {
     // 用 nvidia-smi 的真实占用覆盖，保证显存进度条显示真实值。
     if (vram && stats.gpu) {
       stats.gpu.vramTotal = vram.totalMB * 1024 * 1024
-      stats.gpu.vramFree = Math.max(0, (vram.totalMB - vram.usedMB)) * 1024 * 1024
+      stats.gpu.vramFree = Math.max(0, vram.totalMB - vram.usedMB) * 1024 * 1024
     }
     return stats
   })
@@ -210,7 +225,11 @@ function registerIpc(): void {
     const project = store.getCurrent()
     const s = settings ?? project?.settings.comfy ?? { host: '127.0.0.1', port: 8188, protocol: 'http' }
     const stats = await makeClient(s).systemStats()
-    return { ok: stats.online, version: stats.version, error: stats.online ? null : '无法连接 ComfyUI，请确认已启动且地址正确' }
+    return {
+      ok: stats.online,
+      version: stats.version,
+      error: stats.online ? null : '无法连接 ComfyUI，请确认已启动且地址正确'
+    }
   })
 
   // 各生成阶段的采样器/调度器可选清单（从本机 ComfyUI object_info 拉真实白名单，60s 缓存）。
@@ -221,9 +240,10 @@ function registerIpc(): void {
     const project = store.getCurrent()
     const s = project?.settings.comfy ?? { host: '127.0.0.1', port: 8188, protocol: 'http' }
     const base = `${s.protocol}://${s.host}:${s.port}`
-    const info = (await (
-      await fetch(`${base}/object_info`, { signal: AbortSignal.timeout(15000) })
-    ).json()) as Record<string, { input?: { required?: Record<string, unknown>; optional?: Record<string, unknown> } }>
+    const info = (await (await fetch(`${base}/object_info`, { signal: AbortSignal.timeout(15000) })).json()) as Record<
+      string,
+      { input?: { required?: Record<string, unknown>; optional?: Record<string, unknown> } }
+    >
     const combo = (nodeType: string, field: string): string[] => {
       const spec = {
         ...(info[nodeType]?.input?.required ?? {}),
@@ -251,13 +271,11 @@ function registerIpc(): void {
     return data
   })
 
-
   // ---- ComfyUI 连接与运行时（只保留连接相关，不提供下载/安装）----
   ipcMain.handle(CH.comfyRuntimeStatus, () => comfyRuntime.status())
   ipcMain.handle(CH.comfyRuntimeStart, () => comfyRuntime.start())
   ipcMain.handle(CH.comfyRuntimeStop, () => comfyRuntime.stop())
   ipcMain.handle(CH.comfyRuntimeSetConfig, (_e, cfg: ComfyRuntimeConfig) => comfyRuntime.setConfig(cfg))
-
 
   ipcMain.handle(CH.projectList, () => store.list())
   /** 把内置图片/视频工作流补进项目模板（按 name 去重，缺则补）。跟随软件走，无需手动导入。 */
@@ -323,38 +341,55 @@ function registerIpc(): void {
     if (!payload?.id) throw new Error('缺少工程 id')
     return store.duplicate(payload.id, payload.name)
   })
+  ipcMain.handle(CH.projectTrashList, () => store.listTrash())
+  ipcMain.handle(CH.projectTrashRestore, async (_e, trashId: string) => {
+    if (!trashId) throw new Error('缺少回收站条目 id')
+    return store.restoreTrash(trashId)
+  })
+  ipcMain.handle(CH.projectTrashPurge, async (_e, trashId: string) => {
+    if (!trashId) throw new Error('缺少回收站条目 id')
+    await store.purgeTrash(trashId)
+    return { ok: true }
+  })
   // 返回主进程当前项目的深拷贝：渲染层 persistProject 用它做 base，
   // 避免用旧快照覆盖主进程 side-effect 写入（如生成完成后写回的 shot.outputs）
   ipcMain.handle(CH.projectGetCurrent, () => store.snapshot())
 
-  ipcMain.handle(CH.projectImportTemplate, async (_e, payload: { name: string; kind?: 'image' | 'video'; apiJson: unknown }) => {
-    const project = store.getCurrent()
-    if (!project) throw new Error('请先打开一个项目')
-    let apiJson = payload.apiJson
+  ipcMain.handle(
+    CH.projectImportTemplate,
+    async (_e, payload: { name: string; kind?: 'image' | 'video'; apiJson: unknown }) => {
+      const project = store.getCurrent()
+      if (!project) throw new Error('请先打开一个项目')
+      const name = String(payload?.name ?? '').trim()
+      if (!name) throw new Error('工作流名称不能为空')
+      if (project.templates.some((t) => t.name === name)) throw new Error('已存在同名工作流模板')
+      if (!payload?.apiJson || typeof payload.apiJson !== 'object') throw new Error('工作流 JSON 内容无效')
+      let apiJson: unknown = payload.apiJson
 
-    // 如果是 UI 格式（含 nodes/links），自动转 API 格式
-    if (isUiWorkflow(payload.apiJson)) {
-      apiJson = await convertUiToApi(payload.apiJson, project.settings.comfy)
+      // 如果是 UI 格式（含 nodes/links），自动转 API 格式
+      if (isUiWorkflow(payload.apiJson)) {
+        apiJson = await convertUiToApi(payload.apiJson, project.settings.comfy)
+      }
+
+      // 按本机显存自动降级放大节点（6GB 卡不加载 12GB 放大模型，否则必然 OOM）
+      const hw = await getHardware()
+      apiJson = adaptTemplateForGpu(apiJson, hw.gpu)
+
+      const kind = payload.kind ?? detectWorkflowKind(apiJson as Record<string, { class_type: string }>)
+
+      const template = {
+        id: uid('tpl_'),
+        name,
+        kind,
+        apiJson,
+        mapping: { version: 1 },
+        createdAt: now()
+      }
+      project.templates.push(template)
+      await store.flush()
+      return template
     }
-
-    // 按本机显存自动降级放大节点（6GB 卡不加载 12GB 放大模型，否则必然 OOM）
-    const hw = await getHardware()
-    apiJson = adaptTemplateForGpu(apiJson, hw.gpu)
-
-    const kind = payload.kind ?? detectWorkflowKind(apiJson as Record<string, { class_type: string }>)
-
-    const template = {
-      id: uid('tpl_'),
-      name: payload.name,
-      kind,
-      apiJson,
-      mapping: { version: 1 },
-      createdAt: now()
-    }
-    project.templates.push(template)
-    await store.flush()
-    return template
-  })
+  )
 
   // ---- 整个工程导出 / 导入（含全部媒体文件）----
   ipcMain.handle(CH.projectExport, async (_e, payload: { id: string }) => {
@@ -488,7 +523,7 @@ function registerIpc(): void {
     const cfg = loadAiConfig()
     const provider = providerId
       ? cfg.providers.find((p) => p.id === providerId)
-      : cfg.providers.find((p) => p.id === cfg.activeProviderId) ?? cfg.providers[0]
+      : (cfg.providers.find((p) => p.id === cfg.activeProviderId) ?? cfg.providers[0])
     if (!provider) return { ok: false, models: [], message: '没有可用的接口配置' }
     return aiAssistant.listModels(provider)
   })
@@ -497,7 +532,7 @@ function registerIpc(): void {
     const cfg = loadAiConfig()
     const provider = providerId
       ? cfg.providers.find((p) => p.id === providerId)
-      : cfg.providers.find((p) => p.id === cfg.activeProviderId) ?? cfg.providers[0]
+      : (cfg.providers.find((p) => p.id === cfg.activeProviderId) ?? cfg.providers[0])
     if (!provider) return { ok: false, message: '没有可测试的接口配置' }
     return aiAssistant.testProvider(provider)
   })
@@ -616,7 +651,11 @@ function registerIpc(): void {
       for (let i = 0; i < 8; i++) {
         try {
           // 先清除只读属性（个别来源的图片带只读位，Windows 下 rm 会失败）
-          try { await fsp.chmod(abs, 0o666) } catch { /* 忽略：不存在或无需改 */ }
+          try {
+            await fsp.chmod(abs, 0o666)
+          } catch {
+            /* 忽略：不存在或无需改 */
+          }
           await fsp.rm(abs, { force: true })
           if (!fs.existsSync(abs)) return { deleted: true }
         } catch (err) {
@@ -640,7 +679,11 @@ function registerIpc(): void {
     const refs = collectMediaRefs(project)
     let removed = 0
     let list: string[] = []
-    try { list = await fsp.readdir(media) } catch { return { removed: 0 } }
+    try {
+      list = await fsp.readdir(media)
+    } catch {
+      return { removed: 0 }
+    }
     const cutoff = Date.now() - 10 * 60 * 1000
     for (const name of list) {
       const abs = path.join(media, name)
@@ -650,7 +693,9 @@ function registerIpc(): void {
         if (!st.isFile() || st.mtimeMs > cutoff) continue
         await fsp.rm(abs, { force: true })
         removed += 1
-      } catch { continue }
+      } catch {
+        continue
+      }
     }
     return { removed }
   }
@@ -661,6 +706,32 @@ function registerIpc(): void {
     } catch (err) {
       return { removed: 0, error: String((err as Error).message ?? err) }
     }
+  })
+
+  // 选择本地图片并复制到当前工程 media/，返回绝对路径供资产页创建资产或追加版本
+  ipcMain.handle(CH.mediaImportImages, async () => {
+    const project = store.getCurrent()
+    if (!project) throw new Error('请先打开一个项目')
+    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const res = await dialog.showOpenDialog(win!, {
+      title: '导入本地图片为资产',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'] }]
+    })
+    if (res.canceled || res.filePaths.length === 0) return { cancelled: true, files: [] }
+    const allowed = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif'])
+    const media = store.mediaDirFor(project.id)
+    await fsp.mkdir(media, { recursive: true })
+    const files: { file: string; name: string }[] = []
+    for (const src of res.filePaths.slice(0, 50)) {
+      const ext = path.extname(src).toLowerCase()
+      if (!allowed.has(ext)) continue
+      const dest = path.join(media, `import-${uid('img_')}${ext}`)
+      await fsp.copyFile(src, dest)
+      files.push({ file: dest, name: path.basename(src, path.extname(src)) })
+    }
+    if (files.length === 0) throw new Error('没有可导入的图片文件（支持 png / jpg / jpeg / webp / bmp / gif）')
+    return { cancelled: false, files }
   })
 
   ipcMain.handle(CH.jobGenerate, (_e, params: JobParams) => jobs.enqueue(params))
@@ -675,12 +746,10 @@ function registerIpc(): void {
   ipcMain.handle(CH.updateDownload, () => updater.download())
   ipcMain.handle(CH.updateInstall, () => updater.quitAndInstall())
 
-
   ipcMain.handle(CH.shellOpenPath, (_e, p: string) => shell.openPath(p))
 }
 
 app.whenReady().then(() => {
-
   // 自定义协议：本地图片/视频预览（避开 file:// 的 web 安全限制，支持中文路径）
   // 用法：appmedia:///C:/path/to/file.png  → 读取该绝对路径文件
   protocol.handle('appmedia', async (request) => {
@@ -702,7 +771,12 @@ app.whenReady().then(() => {
   comfyRuntime = new ComfyRuntime(path.join(app.getPath('userData'), 'runtime'))
   comfyRuntime.on('state', (state) => push({ type: 'comfy:runtime', state }))
   // 启动时异步读一次 root 缓存（provider 需同步返回，不能每次 await status()）
-  void comfyRuntime.status().then((st) => { if (st.root) lastKnownComfyRoot = st.root }).catch(() => undefined)
+  void comfyRuntime
+    .status()
+    .then((st) => {
+      if (st.root) lastKnownComfyRoot = st.root
+    })
+    .catch(() => undefined)
 
   // AI 助手：内置技能目录 + 全局 AI 配置
   skillsRoot = app.isPackaged ? path.join(process.resourcesPath, 'skills') : path.join(app.getAppPath(), 'skills')
@@ -711,7 +785,9 @@ app.whenReady().then(() => {
 
   jobs = new JobManager(
     store,
-    (type, payload) => { push({ type, ...(payload as Record<string, unknown>) } as PushEvent) },
+    (type, payload) => {
+      push({ type, ...(payload as Record<string, unknown>) } as PushEvent)
+    },
     () => {
       const root = lastKnownComfyRoot
       if (!root) return null
@@ -726,7 +802,6 @@ app.whenReady().then(() => {
   jobs.initPersistence(path.join(app.getPath('userData'), 'jobs.json'))
 
   updater.setEmitter((payload) => push(payload))
-
 
   registerIpc()
   createWindow()

@@ -21,7 +21,7 @@ export function ratioOf(w: number, h: number): string {
     ['9:16', 9 / 16],
     ['3:4', 3 / 4]
   ]
-  const candidates = known.filter(([, v]) => (v >= 1) === landscape)
+  const candidates = known.filter(([, v]) => v >= 1 === landscape)
   let best = landscape ? '16:9' : '9:16'
   let bestDiff = Infinity
   for (const [label, v] of candidates) {
@@ -87,7 +87,8 @@ export function defaultSegment(
   const width = preset?.width ?? 576
   const height = preset?.height ?? 320
   const fps = 24
-  const durationSec = shot.duration && shot.duration > 0 ? shot.duration : Math.max(1, Math.round(((preset?.frames ?? 33) - 1) / fps))
+  const durationSec =
+    shot.duration && shot.duration > 0 ? shot.duration : Math.max(1, Math.round(((preset?.frames ?? 33) - 1) / fps))
   return {
     width,
     height,

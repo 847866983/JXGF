@@ -1,8 +1,5 @@
 import { useEffect, useState } from 'react'
-import {
-  ChevronLeft, ChevronRight, Eye, Film, Info, Link2,
-  PenLine, Play, Settings2, Wand2
-} from 'lucide-react'
+import { ChevronLeft, ChevronRight, Eye, Film, Info, Link2, PenLine, Play, Settings2, Wand2 } from 'lucide-react'
 import type { SegmentSettings, Shot } from '@shared/types'
 import { MEM_PRESETS } from '@shared/node-params'
 import { alignFrames, framesFor, ratioOf, RATIO_OPTIONS } from '../lib/segment'
@@ -90,7 +87,13 @@ const fieldCls =
 
 /** 数字格：本地文本态，失焦/回车才提交，避免输入中间态反复写盘 */
 function NumCell({
-  value, onCommit, min, max, step = 1, className = '', title
+  value,
+  onCommit,
+  min,
+  max,
+  step = 1,
+  className = '',
+  title
 }: {
   value: number
   onCommit: (n: number) => void
@@ -131,7 +134,9 @@ function NumCell({
 
 /** 参数行：固定宽 label + 一组紧凑控件 + 右侧说明 */
 function Row({
-  label, children, hint
+  label,
+  children,
+  hint
 }: {
   label: string
   children: React.ReactNode
@@ -162,21 +167,61 @@ const SIZE_PRESETS: Record<string, SizePreset[]> = {
     [576, 320, '草案']
   ],
   '9:16': [
-    [768, 1344, '本地'], [704, 1248], [640, 1120], [576, 1024],
-    [512, 896], [448, 800], [448, 768, '700阶段'], [384, 672],
-    [352, 608, '草案'], [320, 576, '草案']
+    [768, 1344, '本地'],
+    [704, 1248],
+    [640, 1120],
+    [576, 1024],
+    [512, 896],
+    [448, 800],
+    [448, 768, '700阶段'],
+    [384, 672],
+    [352, 608, '草案'],
+    [320, 576, '草案']
   ],
-  '1:1': [[768, 768, '本地'], [704, 704], [640, 640], [576, 576], [512, 512, '草案'], [448, 448, '草案']],
-  '4:3': [[1024, 768, '本地'], [896, 672], [768, 576], [640, 480], [512, 384, '草案']],
-  '3:4': [[768, 1024, '本地'], [672, 896], [576, 768], [480, 640], [384, 512, '草案']],
-  '21:9': [[1344, 576, '本地'], [1120, 480], [896, 384], [768, 320, '草案']]
+  '1:1': [
+    [768, 768, '本地'],
+    [704, 704],
+    [640, 640],
+    [576, 576],
+    [512, 512, '草案'],
+    [448, 448, '草案']
+  ],
+  '4:3': [
+    [1024, 768, '本地'],
+    [896, 672],
+    [768, 576],
+    [640, 480],
+    [512, 384, '草案']
+  ],
+  '3:4': [
+    [768, 1024, '本地'],
+    [672, 896],
+    [576, 768],
+    [480, 640],
+    [384, 512, '草案']
+  ],
+  '21:9': [
+    [1344, 576, '本地'],
+    [1120, 480],
+    [896, 384],
+    [768, 320, '草案']
+  ]
 }
 
 /** 比例不在预设表时（如硬件低配档 896×480）的通用档位，保证下拉永远有可选项 */
 const COMMON_SIZES: SizePreset[] = [
-  [1344, 768, '本地'], [1280, 720], [1120, 640], [1024, 576],
-  [960, 544], [896, 512], [896, 480, '低配档'], [800, 448],
-  [768, 448], [672, 384], [608, 352], [576, 320]
+  [1344, 768, '本地'],
+  [1280, 720],
+  [1120, 640],
+  [1024, 576],
+  [960, 544],
+  [896, 512],
+  [896, 480, '低配档'],
+  [800, 448],
+  [768, 448],
+  [672, 384],
+  [608, 352],
+  [576, 320]
 ]
 
 /* ========================================================================
@@ -231,16 +276,13 @@ export interface ClarityTier {
 }
 
 /** token 分块：与 template-adapt.pickTokenChunk 同口径 */
-const tierTokenChunk = (gb: number): number =>
-  gb >= 24 ? 8192 : gb >= 12 ? 4096 : gb >= 8 ? 2048 : 1024
+const tierTokenChunk = (gb: number): number => (gb >= 24 ? 8192 : gb >= 12 ? 4096 : gb >= 8 ? 2048 : 1024)
 /** 权重缓存：与 template-adapt.pickWeightCache 同口径 */
-const tierWeightCache = (gb: number): number =>
-  gb >= 24 ? 8 : gb >= 16 ? 6 : gb >= 12 ? 4 : gb >= 8 ? 2 : 1
+const tierWeightCache = (gb: number): number => (gb >= 24 ? 8 : gb >= 16 ? 6 : gb >= 12 ? 4 : gb >= 8 ? 2 : 1)
 /** 显存守卫预留：与 template-adapt 的 VRAM_Guard 分档同口径 */
 const tierGuardGB = (gb: number): number => (gb >= 12 ? 0.5 : gb >= 8 ? 0.8 : 1.0)
 /** H3 主模型省显存档位：与 template-adapt.pickMemPreset 同口径 */
-const tierMemPreset = (gb: number): string =>
-  gb >= 16 ? MEM_PRESETS[0] : gb >= 8 ? MEM_PRESETS[1] : MEM_PRESETS[2]
+const tierMemPreset = (gb: number): string => (gb >= 16 ? MEM_PRESETS[0] : gb >= 8 ? MEM_PRESETS[1] : MEM_PRESETS[2])
 
 export const CLARITY_TIERS: Record<ClarityTierId, ClarityTier> = {
   eco: {
@@ -335,7 +377,8 @@ export function draftSizeFor(w: number, h: number): [number, number] {
 
 /** 「规格」tab：参考图的密集参数表，字段与 SegmentSettings 一一对应 */
 function SpecPanel({
-  seg, onPatch
+  seg,
+  onPatch
 }: {
   seg: SegmentSettings
   onPatch: (patch: Partial<SegmentSettings>) => void
@@ -352,12 +395,10 @@ function SpecPanel({
     const [w, h] = SIZE_PRESETS[ratio]?.[0] ?? COMMON_SIZES[0]
     patch({ ratio, width: w, height: h })
   }
-  const sizeList: SizePreset[] = SIZE_PRESETS[normRatio]?.length
-    ? SIZE_PRESETS[normRatio]
-    : COMMON_SIZES
+  const sizeList: SizePreset[] = SIZE_PRESETS[normRatio]?.length ? SIZE_PRESETS[normRatio] : COMMON_SIZES
   // 图片参考：match = 跟随画布长边（数值档为固定长边）
   const imgMatch = seg.refImageSize === 'match' || seg.refImageSize === 'match_canvas'
-  const imgLong = imgMatch ? canvasLong : (Number(seg.refImageSize) || canvasLong)
+  const imgLong = imgMatch ? canvasLong : Number(seg.refImageSize) || canvasLong
   // 视频参考：默认固定 768；勾「跟画布」时数值等于画布长边
   const vidMatch = seg.refVideoSize === canvasLong
   const vidLong = seg.refVideoSize || 768
@@ -378,7 +419,11 @@ function SpecPanel({
           onChange={(e) => applyRatio(e.target.value)}
           title="画面宽高比（切换会套用该比例的默认生成尺寸）"
         >
-          {RATIO_OPTIONS.map((r) => <option key={r} value={r}>{r}</option>)}
+          {RATIO_OPTIONS.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
         </select>
         <select
           className={`${fieldCls} w-[124px]`}
@@ -391,16 +436,29 @@ function SpecPanel({
         >
           {sizeList.map(([w, h, tag]) => (
             <option key={`${w}x${h}`} value={`${w}x${h}`}>
-              {w} x {h}{tag ? ` · ${tag}` : ''}
+              {w} x {h}
+              {tag ? ` · ${tag}` : ''}
             </option>
           ))}
           {!sizeList.some(([w, h]) => w === seg.width && h === seg.height) && (
-            <option value={`${seg.width}x${seg.height}`}>{seg.width} x {seg.height} · 自定义</option>
+            <option value={`${seg.width}x${seg.height}`}>
+              {seg.width} x {seg.height} · 自定义
+            </option>
           )}
         </select>
-        <NumCell value={seg.width} onCommit={(w) => patch({ width: w, ratio: ratioOf(w, seg.height) })} className="w-14" min={64} />
+        <NumCell
+          value={seg.width}
+          onCommit={(w) => patch({ width: w, ratio: ratioOf(w, seg.height) })}
+          className="w-14"
+          min={64}
+        />
         <span className="text-[11px] text-slate-600">×</span>
-        <NumCell value={seg.height} onCommit={(h) => patch({ height: h, ratio: ratioOf(seg.width, h) })} className="w-14" min={64} />
+        <NumCell
+          value={seg.height}
+          onCommit={(h) => patch({ height: h, ratio: ratioOf(seg.width, h) })}
+          className="w-14"
+          min={64}
+        />
       </Row>
 
       <Row label="时长" hint={`${seg.fps} fps`}>
@@ -416,7 +474,15 @@ function SpecPanel({
           className="h-1.5 w-28 cursor-pointer accent-[#7c5cff]"
           title="拖动设定秒数"
         />
-        <NumCell value={durLocal} onCommit={(d) => { setDurLocal(d); patch({ durationSec: d, frames: framesFor(d, seg.fps) }) }} className="w-12" min={1} />
+        <NumCell
+          value={durLocal}
+          onCommit={(d) => {
+            setDurLocal(d)
+            patch({ durationSec: d, frames: framesFor(d, seg.fps) })
+          }}
+          className="w-12"
+          min={1}
+        />
         <span className="text-[11px] text-slate-600">秒</span>
         <NumCell value={seg.frames} onCommit={commitFrames} className="w-14" min={5} />
         <span className="text-[11px] text-slate-600">帧</span>
@@ -430,12 +496,7 @@ function SpecPanel({
           onChange={(e) => patch({ refImageSize: e.target.checked ? 'match' : String(canvasLong) })}
         />
         <span className="text-[11px] text-slate-500">跟画布</span>
-        <NumCell
-          value={imgLong}
-          onCommit={(n) => patch({ refImageSize: String(n) })}
-          className="w-14"
-          min={64}
-        />
+        <NumCell value={imgLong} onCommit={(n) => patch({ refImageSize: String(n) })} className="w-14" min={64} />
       </Row>
 
       <Row label="视频参考" hint={`长边 ${vidLong}px${vidMatch ? '（跟画布）' : '（固定档）'}`}>
@@ -537,16 +598,24 @@ function SpecPanel({
       <div className="mt-1.5 border-t border-white/10 px-2.5 pt-2">
         <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-600">生成</div>
         <Row label="方式">
-          {([
-            ['ref2va', '参考图'], ['video', '参考视频'], ['t2v', '纯文生']
-          ] as const).map(([m, label]) => (
+          {(
+            [
+              ['ref2va', '参考图'],
+              ['video', '参考视频'],
+              ['t2v', '纯文生']
+            ] as const
+          ).map(([m, label]) => (
             <button
               key={m}
               className={`rounded px-2 py-0.5 text-[11px] ${
-                seg.genMode === m ? 'bg-accent-600/30 text-accent-200 ring-1 ring-accent-500/60' : 'bg-white/5 text-slate-400 hover:bg-white/10'
+                seg.genMode === m
+                  ? 'bg-accent-600/30 text-accent-200 ring-1 ring-accent-500/60'
+                  : 'bg-white/5 text-slate-400 hover:bg-white/10'
               }`}
               onClick={() => patch({ genMode: m })}
-            >{label}</button>
+            >
+              {label}
+            </button>
           ))}
         </Row>
         {seg.genMode === 't2v' && (
@@ -578,9 +647,14 @@ function SpecPanel({
           )}
         </Row>
         <Row label="阶段">
-          {([
-            ['first', '一采'], ['second', '二采'], ['third', '三采'], ['superRes', '超分']
-          ] as const).map(([k, label]) => (
+          {(
+            [
+              ['first', '一采'],
+              ['second', '二采'],
+              ['third', '三采'],
+              ['superRes', '超分']
+            ] as const
+          ).map(([k, label]) => (
             <label key={k} className="flex items-center gap-1 text-[11px] text-slate-400">
               <input
                 type="checkbox"
@@ -598,7 +672,7 @@ function SpecPanel({
 }
 
 export default function DirectorStage(props: DirectorStageProps): React.JSX.Element {
-  const { shots, curShot, curSeg, prompt } = props
+  const { shots, curShot, curSeg, prompt, onSavePrompt, onSaveGlobal } = props
   const [tab, setTab] = useState<'spec' | 'prompt' | 'ref'>('spec')
   const [clarityOpen, setClarityOpen] = useState(false)
   const activeTier = props.clarityTier === 'custom' ? null : CLARITY_TIERS[props.clarityTier]
@@ -607,10 +681,22 @@ export default function DirectorStage(props: DirectorStageProps): React.JSX.Elem
   // 提示词自动保存（停顿 1.2 秒）；失焦也立刻保存
   useEffect(() => {
     if (!curShot) return
-    const timer = window.setTimeout(() => props.onSavePrompt(), 1200)
+    const timer = window.setTimeout(() => onSavePrompt(), 1200)
     return () => window.clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prompt])
+
+  // Ctrl/Cmd+S：立即保存本段提示词与全片文案（跳过 1.2s 自动保存等待）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 's') return
+      e.preventDefault()
+      onSavePrompt()
+      onSaveGlobal()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onSavePrompt, onSaveGlobal])
 
   const curIndex = curShot ? shots.indexOf(curShot) : -1
   const prev = curIndex > 0 ? shots[curIndex - 1] : null
@@ -664,225 +750,281 @@ export default function DirectorStage(props: DirectorStageProps): React.JSX.Elem
       onRequestWholeFilm={() => props.onRequestWholeFilm()}
       viewerClassName="h-[300px]"
       render={({ viewer, timeline }) => (
-    <div className="flex flex-col gap-3">
-      {/* ============ 顶栏：成片监视器 / 工程 / 段数 / 全局操作 ============ */}
-      <div className="panel flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
-        <div className="flex items-center gap-2">
-          <Film size={14} className="text-accent-400" />
-          <span className="text-xs font-medium text-slate-200">成片监视器</span>
-          <span className="text-[11px] text-slate-600">
-            {props.projectName} · {shots.length} 段 · 待生成 <span className="text-amber-300">{props.pendingCount}</span>
-          </span>
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <select
-            className={`${fieldCls} w-[150px]`}
-            value={props.episodeId}
-            onChange={(e) => props.onEpisode(e.target.value)}
-            title="切换剧集"
-          >
-            {props.episodes.map((ep) => <option key={ep.id} value={ep.id}>{ep.title}</option>)}
-          </select>
-          {/* 生成前清晰度档位：一档同时改 阶段开关 / 放大重绘 / SelfLift 分块 / 显存守卫 */}
-          <div className="flex items-center gap-1">
-            <span className="text-[11px] text-slate-600">清晰度</span>
-            <select
-              className={`${fieldCls} w-[118px] ${props.clarityTier === 'custom' ? 'border-amber-500/60 text-amber-200' : ''}`}
-              value={props.clarityTier}
-              onChange={(e) => {
-                const v = e.target.value
-                if (v !== 'custom') props.onClarity(v as ClarityTierId)
-              }}
-              title="生成前选清晰度档位：一档同时改 阶段开关 / 放大重绘 / SelfLift 分块 / 显存守卫 / 放大时间分块"
-            >
-              {CLARITY_TIER_LIST.map((t) => (
-                <option key={t.id} value={t.id}>{t.label} · {t.fit}</option>
-              ))}
-              <option value="custom" disabled>自定义（未套档）</option>
-            </select>
-            <button
-              className={`rounded p-1 text-[11px] ${clarityOpen ? 'text-accent-300' : 'text-slate-500 hover:text-slate-200'}`}
-              onClick={() => setClarityOpen((v) => !v)}
-              title="查看该档位具体改了什么"
-            >
-              <Info size={13} />
-            </button>
-          </div>
-          <button className="btn-ghost px-2.5 py-1 text-[11px]" onClick={props.onOpenParams} title="SLA / 显存 / Sigma / 视频合成 / RTX / LoRA 等全片节点参数">
-            <Settings2 size={12} /> 节点参数
-          </button>
-          <button
-            className="btn-primary px-2.5 py-1 text-[11px]"
-            disabled={!props.canGenerate || props.batchRunning || props.shots.length === 0}
-            onClick={props.onGenerateAll}
-            title={props.pendingCount > 0
-              ? '按时间轴顺序渲染未生成的段（已生成的跳过）；段与段按潜空间续接串联'
-              : '所有段都已生成 —— 点此按时间轴顺序全部重渲染，各段产出新版本'}
-          >
-            <Play size={12} /> {props.batchRunning ? '渲染中…' : (props.pendingCount > 0 ? '全部渲染' : '全部重渲染')}
-          </button>
-        </div>
-      </div>
-
-      {/* ============ 清晰度档位说明：生成前可见，逐条列出该档实际写入的字段 ============ */}
-      {(clarityOpen || props.clarityTier === 'custom') && (
-        <div className="panel px-3 py-2 text-[11px] leading-relaxed text-slate-400">
-          {activeTier ? (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-slate-200">当前档位：{activeTier.label}</span>
-                <span className="rounded bg-white/[0.05] px-1.5 py-0.5 text-slate-500">{activeTier.fit}</span>
-                <span className="text-slate-500">{activeTier.desc}</span>
-              </div>
-              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-500">
-                {describeClarityTier(activeTier, props.clarityVramGB).map((line) => <li key={line}>{line}</li>)}
-              </ul>
-            </>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-amber-300">当前未套用任何档位 —— 参数仍是各面板里的旧值。</span>
-              <button className="btn-ghost px-2 py-0.5 text-[11px]" onClick={() => props.onClarity(props.clarityRecommended)}>
-                套用推荐档：{recommendedTier.label}
-              </button>
-              <span className="text-slate-500">
-                {props.clarityVramGB > 0
-                  ? `本机显存 ${props.clarityVramGB.toFixed(1)} GB → 推荐「${recommendedTier.label}」`
-                  : '未检测到显存 → 默认推荐最省显存的「极速省显存」'}
+        <div className="flex flex-col gap-3">
+          {/* ============ 顶栏：成片监视器 / 工程 / 段数 / 全局操作 ============ */}
+          <div className="panel flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
+            <div className="flex items-center gap-2">
+              <Film size={14} className="text-accent-400" />
+              <span className="text-xs font-medium text-slate-200">成片监视器</span>
+              <span className="text-[11px] text-slate-600">
+                {props.projectName} · {shots.length} 段 · 待生成{' '}
+                <span className="text-amber-300">{props.pendingCount}</span>
               </span>
+            </div>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <select
+                className={`${fieldCls} w-[150px]`}
+                value={props.episodeId}
+                onChange={(e) => props.onEpisode(e.target.value)}
+                title="切换剧集"
+              >
+                {props.episodes.map((ep) => (
+                  <option key={ep.id} value={ep.id}>
+                    {ep.title}
+                  </option>
+                ))}
+              </select>
+              {/* 生成前清晰度档位：一档同时改 阶段开关 / 放大重绘 / SelfLift 分块 / 显存守卫 */}
+              <div className="flex items-center gap-1">
+                <span className="text-[11px] text-slate-600">清晰度</span>
+                <select
+                  className={`${fieldCls} w-[118px] ${props.clarityTier === 'custom' ? 'border-amber-500/60 text-amber-200' : ''}`}
+                  value={props.clarityTier}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    if (v !== 'custom') props.onClarity(v as ClarityTierId)
+                  }}
+                  title="生成前选清晰度档位：一档同时改 阶段开关 / 放大重绘 / SelfLift 分块 / 显存守卫 / 放大时间分块"
+                >
+                  {CLARITY_TIER_LIST.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label} · {t.fit}
+                    </option>
+                  ))}
+                  <option value="custom" disabled>
+                    自定义（未套档）
+                  </option>
+                </select>
+                <button
+                  className={`rounded p-1 text-[11px] ${clarityOpen ? 'text-accent-300' : 'text-slate-500 hover:text-slate-200'}`}
+                  onClick={() => setClarityOpen((v) => !v)}
+                  title="查看该档位具体改了什么"
+                >
+                  <Info size={13} />
+                </button>
+              </div>
+              <button
+                className="btn-ghost px-2.5 py-1 text-[11px]"
+                onClick={props.onOpenParams}
+                title="SLA / 显存 / Sigma / 视频合成 / RTX / LoRA 等全片节点参数"
+              >
+                <Settings2 size={12} /> 节点参数
+              </button>
+              <button
+                className="btn-primary px-2.5 py-1 text-[11px]"
+                disabled={!props.canGenerate || props.batchRunning || props.shots.length === 0}
+                onClick={props.onGenerateAll}
+                title={
+                  props.pendingCount > 0
+                    ? '按时间轴顺序渲染未生成的段（已生成的跳过）；段与段按潜空间续接串联'
+                    : '所有段都已生成 —— 点此按时间轴顺序全部重渲染，各段产出新版本'
+                }
+              >
+                <Play size={12} /> {props.batchRunning ? '渲染中…' : props.pendingCount > 0 ? '全部渲染' : '全部重渲染'}
+              </button>
+            </div>
+          </div>
+
+          {/* ============ 清晰度档位说明：生成前可见，逐条列出该档实际写入的字段 ============ */}
+          {(clarityOpen || props.clarityTier === 'custom') && (
+            <div className="panel px-3 py-2 text-[11px] leading-relaxed text-slate-400">
+              {activeTier ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-slate-200">当前档位：{activeTier.label}</span>
+                    <span className="rounded bg-white/[0.05] px-1.5 py-0.5 text-slate-500">{activeTier.fit}</span>
+                    <span className="text-slate-500">{activeTier.desc}</span>
+                  </div>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-500">
+                    {describeClarityTier(activeTier, props.clarityVramGB).map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-amber-300">当前未套用任何档位 —— 参数仍是各面板里的旧值。</span>
+                  <button
+                    className="btn-ghost px-2 py-0.5 text-[11px]"
+                    onClick={() => props.onClarity(props.clarityRecommended)}
+                  >
+                    套用推荐档：{recommendedTier.label}
+                  </button>
+                  <span className="text-slate-500">
+                    {props.clarityVramGB > 0
+                      ? `本机显存 ${props.clarityVramGB.toFixed(1)} GB → 推荐「${recommendedTier.label}」`
+                      : '未检测到显存 → 默认推荐最省显存的「极速省显存」'}
+                  </span>
+                </div>
+              )}
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 border-t border-white/5 pt-1.5">
+                <span
+                  className={
+                    props.clarityCanvasMP > (activeTier?.maxMP ?? 0) && activeTier ? 'text-amber-300' : 'text-slate-500'
+                  }
+                >
+                  本段画布 {props.clarityCanvasMP.toFixed(2)} MP
+                  {activeTier ? `（该档建议 ≤ ${activeTier.maxMP.toFixed(1)} MP）` : ''}
+                </span>
+                <button
+                  className="btn-ghost px-2 py-0.5 text-[11px]"
+                  onClick={props.onShrinkCanvas}
+                  title="把本剧集所有段的画布降到该比例下的最小档（草案档），显存占用按像素数线性下降"
+                >
+                  把画布降到草案档
+                </button>
+                <span className="text-slate-600">
+                  放大倍数 / 级间倍率的下限是 1.0，填 0.2 不会降分辨率（会被钳回 1.0 或反向放大）；
+                  省显存要靠「关二采三采 + 分块调小 + 缩小画布」。
+                </span>
+              </div>
             </div>
           )}
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 border-t border-white/5 pt-1.5">
-            <span className={props.clarityCanvasMP > (activeTier?.maxMP ?? 0) && activeTier ? 'text-amber-300' : 'text-slate-500'}>
-              本段画布 {props.clarityCanvasMP.toFixed(2)} MP
-              {activeTier ? `（该档建议 ≤ ${activeTier.maxMP.toFixed(1)} MP）` : ''}
-            </span>
-            <button className="btn-ghost px-2 py-0.5 text-[11px]" onClick={props.onShrinkCanvas} title="把本剧集所有段的画布降到该比例下的最小档（草案档），显存占用按像素数线性下降">
-              把画布降到草案档
-            </button>
-            <span className="text-slate-600">
-              放大倍数 / 级间倍率的下限是 1.0，填 0.2 不会降分辨率（会被钳回 1.0 或反向放大）；
-              省显存要靠「关二采三采 + 分块调小 + 缩小画布」。
-            </span>
-          </div>
-        </div>
-      )}
 
-      {/* ============ 主体：左监视器 / 右参数面板 ============ */}
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.06fr)] gap-3">
-        {/* 左：整片监视器（上方大窗口播放拼接后的整片，时间轴在下方） */}
-        <section className="panel flex flex-col overflow-hidden">
-          <div className="flex items-center gap-2 border-b border-white/5 px-3 py-2">
-            <Eye size={13} className="text-accent-400" />
-            <span className="text-[11px] font-medium text-slate-300">整片预览</span>
-            <span className="rounded bg-white/[0.05] px-1.5 py-0.5 text-[11px] text-slate-400">
-              正在编辑第 {curIndex + 1} 段
-            </span>
-            <div className="ml-auto flex items-center gap-0.5">
-              <button className="rounded p-0.5 text-slate-500 hover:text-slate-200 disabled:opacity-25" disabled={!prev} onClick={() => pick(prev)} title="上一段"><ChevronLeft size={14} /></button>
-              <button className="rounded p-0.5 text-slate-500 hover:text-slate-200 disabled:opacity-25" disabled={!next} onClick={() => pick(next)} title="下一段"><ChevronRight size={14} /></button>
-            </div>
-          </div>
-          <div className="relative flex-1 bg-black p-1.5">
-            {viewer}
-            {props.submitting && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-xs text-accent-200">正在生成…</div>
-            )}
-          </div>
-          <div className="border-t border-white/5 p-2.5">
-            <button className="btn-primary w-full" disabled={!curShot || props.submitting} onClick={props.onGenerateOne}>
-              <Wand2 size={13} /> {props.submitting ? '渲染中…' : '渲染本段'}
-            </button>
-            <div className="mt-1.5 text-center text-[11px] text-slate-500">
-              清晰度档位：
-              <span className={activeTier ? 'text-accent-300' : 'text-amber-300'}>
-                {activeTier ? activeTier.label : '未套档'}
-              </span>
-              {activeTier && (
-                <span className="text-slate-600">
-                  {' · '}
-                  {[activeTier.stages.first && '一采', activeTier.stages.second && '二采', activeTier.stages.third && '三采', activeTier.stages.superRes && '超分']
-                    .filter(Boolean)
-                    .join('/')}
-                  {activeTier.upscaleEnabled ? ` · 放大 ${activeTier.upscaleScale}×` : ' · 不放大'}
+          {/* ============ 主体：左监视器 / 右参数面板 ============ */}
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.06fr)] gap-3">
+            {/* 左：整片监视器（上方大窗口播放拼接后的整片，时间轴在下方） */}
+            <section className="panel flex flex-col overflow-hidden">
+              <div className="flex items-center gap-2 border-b border-white/5 px-3 py-2">
+                <Eye size={13} className="text-accent-400" />
+                <span className="text-[11px] font-medium text-slate-300">整片预览</span>
+                <span className="rounded bg-white/[0.05] px-1.5 py-0.5 text-[11px] text-slate-400">
+                  正在编辑第 {curIndex + 1} 段
                 </span>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* 右：段参数面板 */}
-        <section className="panel flex flex-col overflow-hidden" style={{ maxHeight: 580 }}>
-          <div className="flex items-center border-b border-white/5 px-2.5">
-            {([
-              ['spec', '规格', <Settings2 key="i" size={12} />],
-              ['prompt', '提示词', <PenLine key="i" size={12} />],
-              ['ref', '参考图', <Link2 key="i" size={12} />]
-            ] as const).map(([k, label, icon]) => (
-              <button
-                key={k}
-                className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-[11px] transition-colors ${
-                  tab === k
-                    ? 'border-accent-500 text-accent-200'
-                    : 'border-transparent text-slate-500 hover:text-slate-300'
-                }`}
-                onClick={() => setTab(k)}
-              >
-                {icon}{label}
-              </button>
-            ))}
-            <span className="ml-auto text-[11px] text-slate-600">第 {curIndex + 1} 段</span>
-          </div>
-          <div className="flex-1 overflow-y-auto">
-            {!curShot || !curSeg ? (
-              <div className="px-3 py-16 text-center text-xs text-slate-500">
-                这个剧集还没有分段，请先在「剧本与分镜」里添加分镜
+                <div className="ml-auto flex items-center gap-0.5">
+                  <button
+                    className="rounded p-0.5 text-slate-500 hover:text-slate-200 disabled:opacity-25"
+                    disabled={!prev}
+                    onClick={() => pick(prev)}
+                    title="上一段"
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  <button
+                    className="rounded p-0.5 text-slate-500 hover:text-slate-200 disabled:opacity-25"
+                    disabled={!next}
+                    onClick={() => pick(next)}
+                    title="下一段"
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
               </div>
-            ) : tab === 'spec' ? (
-              <SpecPanel seg={curSeg} onPatch={props.onPatch} />
-            ) : tab === 'prompt' ? (
-              <div className="p-3">
-                <DeskPanel
-                  globalPrompt={props.globalPrompt}
-                  onGlobalPrompt={props.onGlobalPrompt}
-                  onSaveGlobal={props.onSaveGlobal}
-                  segmentPrompt={prompt}
-                  onSegmentPrompt={props.onPrompt}
-                  onSaveSegment={props.onSavePrompt}
-                  names={props.characterNames}
-                  presets={props.presets}
-                  onPresets={props.onPresets}
-                />
+              <div className="relative flex-1 bg-black p-1.5">
+                {viewer}
+                {props.submitting && (
+                  <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-xs text-accent-200">
+                    正在生成…
+                  </div>
+                )}
+              </div>
+              <div className="border-t border-white/5 p-2.5">
+                <button
+                  className="btn-primary w-full"
+                  disabled={!curShot || props.submitting}
+                  onClick={props.onGenerateOne}
+                >
+                  <Wand2 size={13} /> {props.submitting ? '渲染中…' : '渲染本段'}
+                </button>
+                <div className="mt-1.5 text-center text-[11px] text-slate-500">
+                  清晰度档位：
+                  <span className={activeTier ? 'text-accent-300' : 'text-amber-300'}>
+                    {activeTier ? activeTier.label : '未套档'}
+                  </span>
+                  {activeTier && (
+                    <span className="text-slate-600">
+                      {' · '}
+                      {[
+                        activeTier.stages.first && '一采',
+                        activeTier.stages.second && '二采',
+                        activeTier.stages.third && '三采',
+                        activeTier.stages.superRes && '超分'
+                      ]
+                        .filter(Boolean)
+                        .join('/')}
+                      {activeTier.upscaleEnabled ? ` · 放大 ${activeTier.upscaleScale}×` : ' · 不放大'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* 右：段参数面板 */}
+            <section className="panel flex flex-col overflow-hidden" style={{ maxHeight: 580 }}>
+              <div className="flex items-center border-b border-white/5 px-2.5">
+                {(
+                  [
+                    ['spec', '规格', <Settings2 key="i" size={12} />],
+                    ['prompt', '提示词', <PenLine key="i" size={12} />],
+                    ['ref', '参考图', <Link2 key="i" size={12} />]
+                  ] as const
+                ).map(([k, label, icon]) => (
+                  <button
+                    key={k}
+                    className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-[11px] transition-colors ${
+                      tab === k
+                        ? 'border-accent-500 text-accent-200'
+                        : 'border-transparent text-slate-500 hover:text-slate-300'
+                    }`}
+                    onClick={() => setTab(k)}
+                  >
+                    {icon}
+                    {label}
+                  </button>
+                ))}
+                <span className="ml-auto text-[11px] text-slate-600">第 {curIndex + 1} 段</span>
+              </div>
+              <div className="flex-1 overflow-y-auto">
+                {!curShot || !curSeg ? (
+                  <div className="px-3 py-16 text-center text-xs text-slate-500">
+                    这个剧集还没有分段，请先在「剧本与分镜」里添加分镜
+                  </div>
+                ) : tab === 'spec' ? (
+                  <SpecPanel seg={curSeg} onPatch={props.onPatch} />
+                ) : tab === 'prompt' ? (
+                  <div className="p-3">
+                    <DeskPanel
+                      globalPrompt={props.globalPrompt}
+                      onGlobalPrompt={props.onGlobalPrompt}
+                      onSaveGlobal={props.onSaveGlobal}
+                      segmentPrompt={prompt}
+                      onSegmentPrompt={props.onPrompt}
+                      onSaveSegment={props.onSavePrompt}
+                      names={props.characterNames}
+                      presets={props.presets}
+                      onPresets={props.onPresets}
+                    />
+                  </div>
+                ) : (
+                  <div className="p-3">
+                    <RefBindingPanel
+                      picks={props.refPicks}
+                      aliasMode={props.aliasMode}
+                      prompt={prompt}
+                      available={props.availableRefAssets}
+                      onAdd={props.onAddRef}
+                      onRemove={props.onRemoveRef}
+                      onToggleAlias={props.onToggleAlias}
+                      onBind={props.onBindRef}
+                      onUnbind={props.onUnbindRef}
+                    />
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
+
+          {/* ============ 时间轴：工具栏 + 段工具 + 整片拼接轨道（对齐节点包全片总览） ============ */}
+          <section className="panel overflow-hidden">
+            {shots.length === 0 ? (
+              <div className="px-3 py-8 text-center text-[11px] text-slate-600">
+                还没有分段 —— 点上方「接一段」或到「剧本与分镜」添加分镜
               </div>
             ) : (
-              <div className="p-3">
-                <RefBindingPanel
-                  picks={props.refPicks}
-                  aliasMode={props.aliasMode}
-                  prompt={prompt}
-                  available={props.availableRefAssets}
-                  onAdd={props.onAddRef}
-                  onRemove={props.onRemoveRef}
-                  onToggleAlias={props.onToggleAlias}
-                  onBind={props.onBindRef}
-                  onUnbind={props.onUnbindRef}
-                />
-              </div>
+              timeline
             )}
-          </div>
-        </section>
-      </div>
-
-      {/* ============ 时间轴：工具栏 + 段工具 + 整片拼接轨道（对齐节点包全片总览） ============ */}
-      <section className="panel overflow-hidden">
-        {shots.length === 0 ? (
-          <div className="px-3 py-8 text-center text-[11px] text-slate-600">
-            还没有分段 —— 点上方「接一段」或到「剧本与分镜」添加分镜
-          </div>
-        ) : (
-          timeline
-        )}
-      </section>
-    </div>
+          </section>
+        </div>
       )}
     />
   )

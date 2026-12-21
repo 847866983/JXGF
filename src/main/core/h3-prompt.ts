@@ -139,10 +139,7 @@ const ANY_REF_RE = /@(?:图片|音频|视频)\d+/g
  * 悬空编号会让模型以为有素材、照着写引用，画面失控。
  * 配套的「改成文字描述」：`@图片1中的小明` → `中的小明`，模型按其上下文描述。
  */
-export function dropUnbackedRefs(
-  text: string,
-  slots: H3Slots
-): { text: string; dropped: string[] } {
+export function dropUnbackedRefs(text: string, slots: H3Slots): { text: string; dropped: string[] } {
   if (!text) return { text, dropped: [] }
   const have = providedRefs(slots)
   const found = new Set(text.match(ANY_REF_RE) ?? [])
@@ -160,8 +157,7 @@ export function dropUnbackedRefs(
  * 独立音频不过滤（与节点包同口径）：配乐/音色是整体氛围参考，剧本里未必逐句提到。
  */
 export function filterSlotsByPrompt(slots: H3Slots, prompt: string): H3Slots {
-  const nums = (re: RegExp): Set<number> =>
-    new Set([...prompt.matchAll(re)].map((m) => Number(m[1]) - 1))
+  const nums = (re: RegExp): Set<number> => new Set([...prompt.matchAll(re)].map((m) => Number(m[1]) - 1))
   const keep = {
     images: nums(/@图片(\d+)/g),
     videos: new Set([...nums(/@视频音频(\d+)/g), ...nums(/@视频(\d+)/g)]),

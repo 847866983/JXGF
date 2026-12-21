@@ -38,13 +38,7 @@ const CANVAS_PRESETS: { label: string; w: string; h: string }[] = [
   { label: '1536×640 横幅', w: '1536', h: '640' }
 ]
 
-export function AssetGenerateDialog({
-  asset,
-  onClose
-}: {
-  asset: Asset
-  onClose: () => void
-}): React.JSX.Element {
+export function AssetGenerateDialog({ asset, onClose }: { asset: Asset; onClose: () => void }): React.JSX.Element {
   const project = useApp((s) => s.project)
   const imageTemplates = (project?.templates ?? []).filter((t) => t.kind === 'image')
   const isCharacter = asset.kind === 'character'
@@ -138,8 +132,7 @@ export function AssetGenerateDialog({
       const structPart = QWEN_QUADVIEW_PROMPT.replace(/^<mva>\s*/, '')
       const finalPositive =
         mode === 'fourView' ? `<mva> ${positive.trim() || asset.name || 'character'}\n\n${structPart}` : positive
-      const finalNegative =
-        mode === 'fourView' ? fourViewNegative() : negative.trim() || undefined
+      const finalNegative = mode === 'fourView' ? fourViewNegative() : negative.trim() || undefined
 
       // 四视图必须挂多角度 LoRA + 8 步（与角色向导同口径）；MOSS 纯文生图保持模板原配步数
       const isQwenFour = mode === 'fourView'
@@ -219,7 +212,7 @@ export function AssetGenerateDialog({
                   key={m.key}
                   type="button"
                   disabled={disabled}
-                  title={disabled ? m.disabled ?? 'MOSS 不支持参考图，请改用千问模板' : m.hint}
+                  title={disabled ? (m.disabled ?? 'MOSS 不支持参考图，请改用千问模板') : m.hint}
                   onClick={() => !disabled && switchMode(m.key)}
                   className={`flex-1 rounded-md border px-2 py-2 text-xs transition-colors ${
                     active
@@ -244,9 +237,7 @@ export function AssetGenerateDialog({
         <div>
           <label className="label">图片工作流模板</label>
           {imageTemplates.length === 0 ? (
-            <div className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
-              还没有图片工作流模板。
-            </div>
+            <div className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-300">还没有图片工作流模板。</div>
           ) : (
             <select className="field" value={templateId} onChange={(e) => switchTemplate(e.target.value)}>
               {groups.map((g) => (
@@ -300,7 +291,8 @@ export function AssetGenerateDialog({
         {mode === 'edit' && (
           <div className="rounded-lg border border-white/5 bg-white/[0.02] p-3">
             <label className="label">
-              参考图（可多选）{refImages.length > 0 && <span className="ml-1 text-accent-400">已选 {refImages.length} 张</span>}
+              参考图（可多选）
+              {refImages.length > 0 && <span className="ml-1 text-accent-400">已选 {refImages.length} 张</span>}
             </label>
             {refCandidates.length === 0 ? (
               <div className="text-[11px] text-slate-500">
@@ -358,7 +350,9 @@ export function AssetGenerateDialog({
                     setHeight(p.h)
                   }}
                   className={`rounded border px-2 py-0.5 text-[11px] transition-colors ${
-                    active ? 'border-accent-500 bg-accent-600/20 text-accent-200' : 'border-white/10 text-slate-400 hover:text-slate-200'
+                    active
+                      ? 'border-accent-500 bg-accent-600/20 text-accent-200'
+                      : 'border-white/10 text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   {p.label}
@@ -369,11 +363,21 @@ export function AssetGenerateDialog({
           <div className="grid grid-cols-3 gap-2">
             <div>
               <label className="label">宽</label>
-              <input className="field" value={width} onChange={(e) => setWidth(e.target.value.replace(/[^0-9]/g, ''))} placeholder="跟随参考图" />
+              <input
+                className="field"
+                value={width}
+                onChange={(e) => setWidth(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="跟随参考图"
+              />
             </div>
             <div>
               <label className="label">高</label>
-              <input className="field" value={height} onChange={(e) => setHeight(e.target.value.replace(/[^0-9]/g, ''))} placeholder="跟随参考图" />
+              <input
+                className="field"
+                value={height}
+                onChange={(e) => setHeight(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="跟随参考图"
+              />
             </div>
             <div>
               <label className="label">张数</label>

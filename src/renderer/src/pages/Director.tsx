@@ -1,7 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronRight, Film, ImageIcon, Link2, PenLine, Play, Plus, Save, SlidersHorizontal, Sparkles, Wand2 } from 'lucide-react'
-import type { Episode, Script, Shot, Template, SegmentSettings, StageSamplerOptionsMap, UpscaleSettings, NodeParams } from '@shared/types'
+import {
+  ChevronDown,
+  ChevronRight,
+  Film,
+  ImageIcon,
+  Link2,
+  PenLine,
+  Play,
+  Plus,
+  Save,
+  SlidersHorizontal,
+  Sparkles,
+  Wand2
+} from 'lucide-react'
+import type {
+  Episode,
+  Script,
+  Shot,
+  Template,
+  SegmentSettings,
+  StageSamplerOptionsMap,
+  UpscaleSettings,
+  NodeParams
+} from '@shared/types'
 // 白名单与主进程注入边界（workflow.ts / node-inject.ts）共用同一份常量，界面下拉与实际注入不会两套口径。
 import { COMFY_SAMPLERS, COMFY_SCHEDULERS, UPSCALE_VRAM_PRESETS } from '@shared/types'
 import { DESK_PRESETS, withNodeParamsDefaults } from '@shared/node-params'
@@ -55,7 +77,14 @@ function writeStoredClarityTier(key: string, id: ClarityTierId): void {
 }
 
 /** 按项目 + 剧集计算分镜时间线（组件渲染与连续生成循环共用，避免闭包拿旧数据） */
-function computeShots(p: { episodes: { id: string; index: number }[]; scenes: { id: string; episodeId: string; index: number }[]; shots: Shot[] }, episodeId: string): Shot[] {
+function computeShots(
+  p: {
+    episodes: { id: string; index: number }[]
+    scenes: { id: string; episodeId: string; index: number }[]
+    shots: Shot[]
+  },
+  episodeId: string
+): Shot[] {
   const episodes = [...p.episodes].sort(byIndex)
   const ep = episodes.find((e) => e.id === episodeId) ?? episodes[0]
   if (!ep) return []
@@ -177,8 +206,12 @@ export default function Director(): React.JSX.Element {
       draft.scripts.push(script)
       scriptId = script.id
       const episode: Episode = {
-        id: crypto.randomUUID(), scriptId: script.id, index: 1,
-        title: newEpisodeTitle.trim() || '第 1 集', summary: '', status: 'idea'
+        id: crypto.randomUUID(),
+        scriptId: script.id,
+        index: 1,
+        title: newEpisodeTitle.trim() || '第 1 集',
+        summary: '',
+        status: 'idea'
       }
       draft.episodes.push(episode)
       epId = episode.id
@@ -274,7 +307,9 @@ export default function Director(): React.JSX.Element {
    * 用来判断用户是否真的改过：没改就不传，让工作流模板保持作者原配
    * （例如 4 步配 SelfLift 分段步数 3,3 是刻意配的，不该被代码按 steps/2 改写成 2,2）。
    */
-  const [ksDefault, setKsDefault] = useState<{ steps: number; cfg: number; sampler: string; scheduler: string } | null>(null)
+  const [ksDefault, setKsDefault] = useState<{ steps: number; cfg: number; sampler: string; scheduler: string } | null>(
+    null
+  )
 
   // 全局采样参数（KSampler，应用于所有段）
   const [paramsOpen, setParamsOpen] = useState(false)
@@ -316,7 +351,9 @@ export default function Director(): React.JSX.Element {
       onClose={() => setStartOpen(false)}
       footer={
         <>
-          <button className="btn-ghost" onClick={() => setStartOpen(false)}>取消</button>
+          <button className="btn-ghost" onClick={() => setStartOpen(false)}>
+            取消
+          </button>
           <button className="btn-primary" onClick={() => void createEpisode()} disabled={!newEpisodeScriptId}>
             新建剧集
           </button>
@@ -337,7 +374,9 @@ export default function Director(): React.JSX.Element {
                 value={newScriptName}
                 onChange={(e) => setNewScriptName(e.target.value)}
                 placeholder="例如：第一季 / 长片正片"
-                onKeyDown={(e) => { if (e.key === 'Enter') void createScript() }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void createScript()
+                }}
               />
             </div>
             <div>
@@ -364,7 +403,11 @@ export default function Director(): React.JSX.Element {
                   value={newEpisodeScriptId}
                   onChange={(e) => setNewEpisodeScriptId(e.target.value)}
                 >
-                  {sortedScripts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  {sortedScripts.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -374,7 +417,9 @@ export default function Director(): React.JSX.Element {
                   value={newEpisodeTitle}
                   onChange={(e) => setNewEpisodeTitle(e.target.value)}
                   placeholder={`第 ${(project?.episodes.filter((e) => e.scriptId === newEpisodeScriptId).length ?? 0) + 1} 集`}
-                  onKeyDown={(e) => { if (e.key === 'Enter') void createEpisode() }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void createEpisode()
+                  }}
                 />
               </div>
             </div>
@@ -399,7 +444,11 @@ export default function Director(): React.JSX.Element {
         <Plus size={14} />
         新建剧本 / 剧集
       </button>
-      <button className="btn-ghost" onClick={() => setNodeParamsOpen(true)} title="SLA / 显存 / Sigma / 视频合成 / RTX / LoRA 等底层节点参数">
+      <button
+        className="btn-ghost"
+        onClick={() => setNodeParamsOpen(true)}
+        title="SLA / 显存 / Sigma / 视频合成 / RTX / LoRA 等底层节点参数"
+      >
         节点参数
       </button>
       <div className="ml-auto flex items-center gap-1.5">
@@ -410,9 +459,13 @@ export default function Director(): React.JSX.Element {
           onChange={(e) => setTemplateId(e.target.value)}
           title="切换生成用的工作流模板（导入的其他功能域模板也在这里）"
         >
-          {(project?.templates ?? []).filter((t) => t.kind === 'video' || /H3|MiniMax|视频|video/i.test(t.name)).map((t) => (
-            <option key={t.id} value={t.id}>{t.name}</option>
-          ))}
+          {(project?.templates ?? [])
+            .filter((t) => t.kind === 'video' || /H3|MiniMax|视频|video/i.test(t.name))
+            .map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
           {(project?.templates.length ?? 0) === 0 && <option value="">（无模板）</option>}
         </select>
       </div>
@@ -481,7 +534,10 @@ export default function Director(): React.JSX.Element {
   const globalStages = selectedEpisode.stages ?? { first: true, second: true, third: true, superRes: false }
   const globalSampler = selectedEpisode.sampler ?? {}
   const stageParams = selectedEpisode.stageParams ?? {}
-  const saveStageParam = async (k: 'first' | 'second' | 'third' | 'superRes', patch: Record<string, unknown>): Promise<void> => {
+  const saveStageParam = async (
+    k: 'first' | 'second' | 'third' | 'superRes',
+    patch: Record<string, unknown>
+  ): Promise<void> => {
     await persistProject((draft) => {
       const ep = draft.episodes.find((x) => x.id === selectedEpisode.id)
       if (!ep) return
@@ -696,9 +752,7 @@ export default function Director(): React.JSX.Element {
     const refAliases = refPicks.map((x) => x.name)
     // 参考图模式下没有任何可用参考图 → 明确报错，避免静默生成不带参考的视频
     if (s.genMode === 'ref2va' && refImages.length === 0 && shot.assetIds.length > 0) {
-      const names = shot.assetIds
-        .map((id) => liveProject.assets.find((x) => x.id === id)?.name ?? id)
-        .join('、')
+      const names = shot.assetIds.map((id) => liveProject.assets.find((x) => x.id === id)?.name ?? id).join('、')
       showError(
         `参考图缺失：分镜引用的资产（${names}）还没有生成过图片。` +
           `请先到「资产」页给这些资产生成图片（或把已有图片设为绑定图），再回来生成。` +
@@ -863,9 +917,10 @@ export default function Director(): React.JSX.Element {
         const result = await waitJobDone(s.id)
         if (result === 'failed' || result === 'timeout') {
           // 失败/超时后停止，避免后续段在前一段未就绪时空跑或续错潜空间
-          aborted = result === 'timeout'
-            ? `第 ${i + 1} 段等待超时，已停止后续段（可到「生成队列」查看）`
-            : `第 ${i + 1} 段生成失败，已停止后续段（可到「生成队列」查看原因）`
+          aborted =
+            result === 'timeout'
+              ? `第 ${i + 1} 段等待超时，已停止后续段（可到「生成队列」查看）`
+              : `第 ${i + 1} 段生成失败，已停止后续段（可到「生成队列」查看原因）`
           break
         }
         done += 1
@@ -957,13 +1012,16 @@ export default function Director(): React.JSX.Element {
     let newId = ''
     await persistProject((draft) => {
       // 取该剧集下的场景；没有就先建一个
-      let scene = draft.scenes
-        .filter((sc) => sc.episodeId === selectedEpisode.id)
-        .sort((a, b) => a.index - b.index)[0]
+      let scene = draft.scenes.filter((sc) => sc.episodeId === selectedEpisode.id).sort((a, b) => a.index - b.index)[0]
       if (!scene) {
         scene = {
-          id: crypto.randomUUID(), episodeId: selectedEpisode.id,
-          index: 1, title: '场景 1', location: '', time: '', summary: ''
+          id: crypto.randomUUID(),
+          episodeId: selectedEpisode.id,
+          index: 1,
+          title: '场景 1',
+          location: '',
+          time: '',
+          summary: ''
         }
         draft.scenes.push(scene)
       }
@@ -971,10 +1029,22 @@ export default function Director(): React.JSX.Element {
       const index = siblings.length ? Math.max(...siblings.map((s) => s.index)) + 1 : 1
       const now = new Date().toISOString()
       const shot: Shot = {
-        id: crypto.randomUUID(), sceneId: scene.id, index,
-        title: `分镜 ${index}`, description: '', dialogue: '', camera: '', duration: 5,
-        prompt: '', characterIds: [], assetIds: [], refImage: null,
-        status: 'draft', outputs: [], createdAt: now, updatedAt: now
+        id: crypto.randomUUID(),
+        sceneId: scene.id,
+        index,
+        title: `分镜 ${index}`,
+        description: '',
+        dialogue: '',
+        camera: '',
+        duration: 5,
+        prompt: '',
+        characterIds: [],
+        assetIds: [],
+        refImage: null,
+        status: 'draft',
+        outputs: [],
+        createdAt: now,
+        updatedAt: now
       }
       draft.shots.push(shot)
       newId = shot.id
@@ -1034,12 +1104,8 @@ export default function Director(): React.JSX.Element {
     setRewriting(true)
     showError(null)
     try {
-      const names = shot.assetIds
-        .map((id) => project.assets.find((a) => a.id === id)?.name ?? '')
-        .filter(Boolean)
-      const refList = names.length
-        ? names.map((n, i) => `@图片${i + 1} = ${n}`).join('\n')
-        : '（本段没有参考素材）'
+      const names = shot.assetIds.map((id) => project.assets.find((a) => a.id === id)?.name ?? '').filter(Boolean)
+      const refList = names.length ? names.map((n, i) => `@图片${i + 1} = ${n}`).join('\n') : '（本段没有参考素材）'
       const guide = [
         '你是 MiniMax H3 视频提示词改写器。只输出改写后的提示词正文，不要解释、不要代码块。',
         '【输出语言】简体中文；对白、歌词、画面可见文字保留原语言。',
@@ -1219,7 +1285,8 @@ export default function Director(): React.JSX.Element {
           crumbs={[project.name, '导演台']}
           actions={
             <button className="btn-ghost" onClick={() => setNodeParamsOpen(true)}>
-              <SlidersHorizontal size={13} className="mr-1 inline" />节点级参数
+              <SlidersHorizontal size={13} className="mr-1 inline" />
+              节点级参数
             </button>
           }
         />
@@ -1248,12 +1315,14 @@ export default function Director(): React.JSX.Element {
                     <option value={upscaleVramPreset}>{upscaleVramPreset} · 不在节点白名单，生成时按自动处理</option>
                   )}
                 {UPSCALE_VRAM_PRESETS.map((p) => (
-                  <option key={p} value={p}>{p}</option>
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
                 ))}
               </select>
               <span className="text-[11px] text-slate-600">
-                决定放大重绘的空间分块瓦片尺寸：档位越大瓦片越大、切块越少、拼贴感越轻，但峰值显存越高。
-                「自动」= 保持按本机显存自动取档；手动选档后一定覆盖自动值。
+                决定放大重绘的空间分块瓦片尺寸：档位越大瓦片越大、切块越少、拼贴感越轻，但峰值显存越高。 「自动」=
+                保持按本机显存自动取档；手动选档后一定覆盖自动值。
               </span>
             </div>
           </div>
@@ -1317,15 +1386,14 @@ export default function Director(): React.JSX.Element {
             const name = a?.name ?? id
             // 绑定令牌 = 名字；同时兼容旧的 @图片N 写法
             const used =
-              (name.trim().length > 0 && curPrompt.includes(name.trim())) ||
-              new RegExp(`${tag}(?!\\d)`).test(curPrompt)
+              (name.trim().length > 0 && curPrompt.includes(name.trim())) || new RegExp(`${tag}(?!\\d)`).test(curPrompt)
             return {
               index: i + 1,
               assetId: id,
               name,
               image,
               hasImage: Boolean(image),
-              used,
+              used
             }
           })}
           availableRefAssets={project.assets
@@ -1402,27 +1470,27 @@ export default function Director(): React.JSX.Element {
           onShrinkCanvas={() => void shrinkCanvasToDraft()}
         />
       </div>
-      {paramsShotId && (() => {
-        const shot = project.shots.find((s) => s.id === paramsShotId)
-        if (!shot) return null
-        const index = shots.indexOf(shot)
-        return (
-          <SegmentParamsModal
-            shot={shot}
-            segment={index >= 0 ? segOf(shot) : defaultSegment(shot, preset, 0)}
-            index={index}
-            onSave={(next) => {
-              void saveSegment(shot.id, next)
-              setParamsShotId(null)
-            }}
-            onClose={() => setParamsShotId(null)}
-          />
-        )
-      })()}
+      {paramsShotId &&
+        (() => {
+          const shot = project.shots.find((s) => s.id === paramsShotId)
+          if (!shot) return null
+          const index = shots.indexOf(shot)
+          return (
+            <SegmentParamsModal
+              shot={shot}
+              segment={index >= 0 ? segOf(shot) : defaultSegment(shot, preset, 0)}
+              index={index}
+              onSave={(next) => {
+                void saveSegment(shot.id, next)
+                setParamsShotId(null)
+              }}
+              onClose={() => setParamsShotId(null)}
+            />
+          )
+        })()}
     </div>
   )
 }
-
 
 /** 段参数弹窗 */
 function SegmentParamsModal({
@@ -1449,7 +1517,13 @@ function SegmentParamsModal({
   const setRife = <K extends keyof SegmentSettings['rife']>(k: K, v: SegmentSettings['rife'][K]): void =>
     setS((p) => ({ ...p, rife: { ...p.rife, [k]: v } }))
 
-  const numField = (label: string, value: number, onChange: (n: number) => void, step = 1, min?: number): React.JSX.Element => (
+  const numField = (
+    label: string,
+    value: number,
+    onChange: (n: number) => void,
+    step = 1,
+    min?: number
+  ): React.JSX.Element => (
     <div>
       <label className="label">{label}</label>
       <input
@@ -1472,8 +1546,12 @@ function SegmentParamsModal({
       onClose={onClose}
       footer={
         <>
-          <button className="btn-ghost" onClick={onClose}>取消</button>
-          <button className="btn-primary" onClick={() => onSave(s)}>保存段参数</button>
+          <button className="btn-ghost" onClick={onClose}>
+            取消
+          </button>
+          <button className="btn-primary" onClick={() => onSave(s)}>
+            保存段参数
+          </button>
         </>
       }
     >
@@ -1483,11 +1561,27 @@ function SegmentParamsModal({
           <div className="grid grid-cols-3 gap-2">
             <div>
               <label className="label">宽</label>
-              <input type="number" className="field" value={s.width} onChange={(e) => { const w = Number(e.target.value) || 1; setS((p) => ({ ...p, width: w, ratio: ratioOf(w, p.height) })) }} />
+              <input
+                type="number"
+                className="field"
+                value={s.width}
+                onChange={(e) => {
+                  const w = Number(e.target.value) || 1
+                  setS((p) => ({ ...p, width: w, ratio: ratioOf(w, p.height) }))
+                }}
+              />
             </div>
             <div>
               <label className="label">高</label>
-              <input type="number" className="field" value={s.height} onChange={(e) => { const h = Number(e.target.value) || 1; setS((p) => ({ ...p, height: h, ratio: ratioOf(p.width, h) })) }} />
+              <input
+                type="number"
+                className="field"
+                value={s.height}
+                onChange={(e) => {
+                  const h = Number(e.target.value) || 1
+                  setS((p) => ({ ...p, height: h, ratio: ratioOf(p.width, h) }))
+                }}
+              />
             </div>
             <div>
               <label className="label">比例</label>
@@ -1538,7 +1632,10 @@ function SegmentParamsModal({
             </div>
             <div>
               <label className="label">按秒重算</label>
-              <button className="btn-ghost w-full" onClick={() => setS((p) => ({ ...p, frames: framesFor(p.durationSec, p.fps) }))}>
+              <button
+                className="btn-ghost w-full"
+                onClick={() => setS((p) => ({ ...p, frames: framesFor(p.durationSec, p.fps) }))}
+              >
                 重算帧数
               </button>
             </div>
@@ -1554,7 +1651,12 @@ function SegmentParamsModal({
           <div className="grid grid-cols-4 gap-2">
             <div>
               <label className="label">图片参考尺寸</label>
-              <input className="field" value={s.refImageSize} onChange={(e) => set('refImageSize', e.target.value)} placeholder="match 或像素" />
+              <input
+                className="field"
+                value={s.refImageSize}
+                onChange={(e) => set('refImageSize', e.target.value)}
+                placeholder="match 或像素"
+              />
             </div>
             {numField('视频参考尺寸', s.refVideoSize, (n) => set('refVideoSize', n))}
             {numField('参考视频 fps', s.refVideoFps, (n) => set('refVideoFps', n))}
@@ -1570,14 +1672,23 @@ function SegmentParamsModal({
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-medium text-accent-400">放大重绘</span>
             <label className="flex items-center gap-1.5 text-xs text-slate-300">
-              <input type="checkbox" className="accent-[#7c5cff]" checked={s.upscale.enabled} onChange={(e) => setUp('enabled', e.target.checked)} />
+              <input
+                type="checkbox"
+                className="accent-[#7c5cff]"
+                checked={s.upscale.enabled}
+                onChange={(e) => setUp('enabled', e.target.checked)}
+              />
               启用
             </label>
           </div>
           <div className="grid grid-cols-4 gap-2">
             <div>
               <label className="label">模式</label>
-              <select className="field" value={s.upscale.mode} onChange={(e) => setUp('mode', e.target.value as UpscaleSettings['mode'])}>
+              <select
+                className="field"
+                value={s.upscale.mode}
+                onChange={(e) => setUp('mode', e.target.value as UpscaleSettings['mode'])}
+              >
                 <option value="倍数">按倍数</option>
                 <option value="目标尺寸">目标尺寸</option>
                 <option value="兆像素">兆像素</option>
@@ -1600,27 +1711,40 @@ function SegmentParamsModal({
               <label className="label">采样器</label>
               <select className="field" value={s.upscale.sampler} onChange={(e) => setUp('sampler', e.target.value)}>
                 {!COMFY_SAMPLERS.includes(s.upscale.sampler as (typeof COMFY_SAMPLERS)[number]) && (
-                  <option value={s.upscale.sampler}>{s.upscale.sampler || '（空）'} · 不在白名单，生成时回退 euler</option>
+                  <option value={s.upscale.sampler}>
+                    {s.upscale.sampler || '（空）'} · 不在白名单，生成时回退 euler
+                  </option>
                 )}
                 {COMFY_SAMPLERS.map((n) => (
-                  <option key={n} value={n}>{n}</option>
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
                 ))}
               </select>
             </div>
             <div>
               <label className="label">调度器</label>
-              <select className="field" value={s.upscale.scheduler} onChange={(e) => setUp('scheduler', e.target.value)}>
+              <select
+                className="field"
+                value={s.upscale.scheduler}
+                onChange={(e) => setUp('scheduler', e.target.value)}
+              >
                 {!COMFY_SCHEDULERS.includes(s.upscale.scheduler as (typeof COMFY_SCHEDULERS)[number]) && (
-                  <option value={s.upscale.scheduler}>{s.upscale.scheduler || '（空）'} · 不在白名单，生成时回退 simple</option>
+                  <option value={s.upscale.scheduler}>
+                    {s.upscale.scheduler || '（空）'} · 不在白名单，生成时回退 simple
+                  </option>
                 )}
                 {COMFY_SCHEDULERS.map((n) => (
-                  <option key={n} value={n}>{n}</option>
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
                 ))}
               </select>
             </div>
           </div>
           <div className="mt-1 text-[11px] text-slate-600">
-            采样器建议保持 euler：节点的空间分块逐步同步路径只认 euler，其它采样器会退化成逐块独立采样，容易出接缝 / 分身。
+            采样器建议保持 euler：节点的空间分块逐步同步路径只认 euler，其它采样器会退化成逐块独立采样，容易出接缝 /
+            分身。
           </div>
         </section>
 
@@ -1628,7 +1752,12 @@ function SegmentParamsModal({
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-medium text-accent-400">抽帧 / 插帧</span>
             <label className="flex items-center gap-1.5 text-xs text-slate-300">
-              <input type="checkbox" className="accent-[#7c5cff]" checked={s.rife.enabled} onChange={(e) => setRife('enabled', e.target.checked)} />
+              <input
+                type="checkbox"
+                className="accent-[#7c5cff]"
+                checked={s.rife.enabled}
+                onChange={(e) => setRife('enabled', e.target.checked)}
+              />
               启用插帧
             </label>
           </div>
@@ -1637,7 +1766,12 @@ function SegmentParamsModal({
             {numField('插帧倍数', s.rife.multiplier, (n) => setRife('multiplier', n))}
             <div className="flex items-end">
               <label className="flex items-center gap-1.5 text-xs text-slate-300">
-                <input type="checkbox" className="accent-[#7c5cff]" checked={s.rife.keepAudio} onChange={(e) => setRife('keepAudio', e.target.checked)} />
+                <input
+                  type="checkbox"
+                  className="accent-[#7c5cff]"
+                  checked={s.rife.keepAudio}
+                  onChange={(e) => setRife('keepAudio', e.target.checked)}
+                />
                 保留原音
               </label>
             </div>
@@ -1649,7 +1783,12 @@ function SegmentParamsModal({
           <div className="grid grid-cols-4 gap-2">
             <div>
               <label className="label">模型 / adapter</label>
-              <input className="field" value={s.bridgeAdapter} onChange={(e) => set('bridgeAdapter', e.target.value)} placeholder="默认(v1)" />
+              <input
+                className="field"
+                value={s.bridgeAdapter}
+                onChange={(e) => set('bridgeAdapter', e.target.value)}
+                placeholder="默认(v1)"
+              />
             </div>
             {numField('强度', s.bridgeAlpha, (n) => set('bridgeAlpha', n), 0.1)}
             <div>
@@ -1667,11 +1806,13 @@ function SegmentParamsModal({
         <section>
           <div className="mb-2 text-xs font-medium text-accent-400">生成方式</div>
           <div className="flex gap-2">
-            {([
-              ['ref2va', '参考图生成'],
-              ['video', '视频参考'],
-              ['t2v', '纯文生']
-            ] as const).map(([m, label]) => (
+            {(
+              [
+                ['ref2va', '参考图生成'],
+                ['video', '视频参考'],
+                ['t2v', '纯文生']
+              ] as const
+            ).map(([m, label]) => (
               <button
                 key={m}
                 type="button"
@@ -1698,14 +1839,23 @@ function SegmentParamsModal({
           <div className="grid grid-cols-3 gap-2">
             <div>
               <label className="label">续接模式</label>
-              <select className="field" value={s.contMode} onChange={(e) => set('contMode', e.target.value as SegmentSettings['contMode'])}>
+              <select
+                className="field"
+                value={s.contMode}
+                onChange={(e) => set('contMode', e.target.value as SegmentSettings['contMode'])}
+              >
                 <option value="none">不续接（独立成段）</option>
                 <option value="latent">潜空间续接（上一段尾帧 → 本段开头）</option>
               </select>
             </div>
             <div className="flex items-end">
               <label className="flex items-center gap-1.5 text-xs text-slate-300">
-                <input type="checkbox" className="accent-[#7c5cff]" checked={s.pushWhole} onChange={(e) => set('pushWhole', e.target.checked)} />
+                <input
+                  type="checkbox"
+                  className="accent-[#7c5cff]"
+                  checked={s.pushWhole}
+                  onChange={(e) => set('pushWhole', e.target.checked)}
+                />
                 整片潜空间发送
               </label>
             </div>
@@ -1745,8 +1895,8 @@ function SegmentParamsModal({
                 </div>
               </div>
               <div className="mt-1 text-[11px] text-slate-600">
-                从「上一段尾部」取几帧钉在本段开头（只接受 17k+5：5/22/39/56/73…）。
-                成片里这几帧会被剪掉，不会重复。0 = 独立成段。
+                从「上一段尾部」取几帧钉在本段开头（只接受 17k+5：5/22/39/56/73…）。 成片里这几帧会被剪掉，不会重复。0 =
+                独立成段。
               </div>
             </div>
           )}

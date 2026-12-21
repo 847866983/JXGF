@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import type { Project, ProjectSummary } from '@shared/types'
+import type { Project, ProjectSummary, ProjectTrashItem } from '@shared/types'
 
 /** 容错 UTF-8 BOM 的 JSON 解析（用户可能用记事本编辑过 project.json） */
 function parseJsonLoose(raw: string): unknown {
@@ -40,14 +40,15 @@ export function emptyProject(name = '未命名项目'): Project {
     shots: [],
     assets: [],
     templates: [],
-    aiChat: []
+    aiChat: [],
+    trash: []
   }
 }
 
 function migrate(data: Project): Project {
   const base = emptyProject(data?.name || '未命名项目')
   const merged: Project = { ...base, ...data, schema: SCHEMA }
-  for (const key of ['scripts', 'episodes', 'scenes', 'shots', 'assets', 'templates', 'aiChat'] as const) {
+  for (const key of ['scripts', 'episodes', 'scenes', 'shots', 'assets', 'templates', 'aiChat', 'trash'] as const) {
     if (!Array.isArray(merged[key])) merged[key] = []
   }
   merged.settings = { ...base.settings, ...(data?.settings || {}) }
@@ -85,6 +86,8 @@ export class ProjectStore {
   private current: Project | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   private readonly projectsDir: string
+  /** 工程回收站目录：被删工程整目录移到这里，可恢复或永久删除 */
+  private readonly trashDir: string
   /** 串行化 flush：多个调用方（jobs 回写 / 防抖保存 / 窗口关闭）可能并发，排队依次写盘 */
   private flushChain: Promise<void> = Promise.resolve()
   /** 运行时乐观锁计数：任何对 current 的写入都递增，供渲染层保存时判断是否基于过期快照 */
@@ -92,6 +95,7 @@ export class ProjectStore {
 
   constructor(projectsDir: string) {
     this.projectsDir = projectsDir
+    this.trashDir = path.join(projectsDir, '.trash')
   }
 
   async init(): Promise<void> {
@@ -154,7 +158,7 @@ export class ProjectStore {
     await this.init()
     const out: ProjectSummary[] = []
     for (const entry of await fsp.readdir(this.projectsDir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue
+      if (!entry.isDirectory() || entry.name === '.trash') continue
       const file = path.join(this.projectsDir, entry.name, PROJECT_FILE)
       try {
         const raw = await fsp.readFile(file, 'utf8')
@@ -367,26 +371,171 @@ export class ProjectStore {
   }
 
   /**
-   * 删除整个工程目录（projects/<id>/，含 media/ 与 memory/）。不可撤销。
+   * 删除工程 = 整目录移入回收站（projects/.trash/<trashId>/），可恢复或永久删除。
    *
    * 安全要点：
    * 1. id 经 safeRoot 白名单校验 + assertRealProjectDir 的 realpath 校验，只能命中 projectsDir 的直接子目录；
-   * 2. 删的是 current 时先把 current 置空并取消防抖定时器——**删除前绝不 flush**，
-   *    否则会把内存里的旧状态又写回刚删掉的目录（表现为"删了又活过来"）；
-   * 3. 等已排队的写盘任务跑完（它们执行时才读 current，此时已是 null，不会重建目录）再 rm。
+   * 2. 删的是 current 时先落盘最新状态再置空——回收站里保留的是用户最后看到的那一版；
+   * 3. 等已排队的写盘任务跑完再移动目录，避免移动瞬间有写入线程重建目录。
    */
   async remove(id: string): Promise<boolean> {
     const root = await this.assertRealProjectDir(id)
+    let name = id
+    try {
+      const p = parseJsonLoose(await fsp.readFile(path.join(root, PROJECT_FILE), 'utf8')) as Project
+      name = p.name || id
+    } catch {
+      // 读不到名称不影响移入回收站
+    }
+    if (this.current?.id === id) {
+      if (this.timer) {
+        clearTimeout(this.timer)
+        this.timer = null
+      }
+      await this.flush().catch(() => undefined)
+    }
+    await this.flushChain.catch(() => undefined)
     if (this.current?.id === id) {
       this.current = null
       this.rev += 1
     }
-    if (this.timer) {
-      clearTimeout(this.timer)
-      this.timer = null
+    await fsp.mkdir(this.trashDir, { recursive: true })
+    const trashId = uid('tr_')
+    const dest = path.join(this.trashDir, trashId)
+    let moved = false
+    let lastErr: unknown = null
+    for (let i = 0; i < 5; i++) {
+      try {
+        await fsp.rename(root, dest)
+        moved = true
+        break
+      } catch (err) {
+        lastErr = err
+        await new Promise((r) => setTimeout(r, 150))
+      }
     }
-    // 只等不写：flushChain 里排队的是别的工程的落盘，不能让它们与 rm 抢同一目录
-    await this.flushChain.catch(() => undefined)
+    if (!moved) {
+      try {
+        await fsp.cp(root, dest, { recursive: true, errorOnExist: true, force: false })
+        await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 })
+      } catch (err) {
+        const e = (lastErr ?? err) as Error
+        throw new Error(`工程移入回收站失败：${String(e?.message ?? e)}`)
+      }
+    }
+    const meta: ProjectTrashItem = { trashId, originalId: id, name, deletedAt: now() }
+    await fsp
+      .writeFile(path.join(dest, '.trash-meta.json'), JSON.stringify(meta, null, 2), 'utf8')
+      .catch(() => undefined)
+    return true
+  }
+
+  private trashRoot(trashId: string): string {
+    const name = typeof trashId === 'string' ? trashId.trim() : ''
+    if (!/^tr_[a-f0-9]{8,32}$/.test(name)) throw new Error('回收站 id 无效')
+    const base = path.resolve(this.trashDir)
+    const root = path.resolve(base, name)
+    if (path.dirname(root) !== base) throw new Error('回收站 id 无效')
+    return root
+  }
+
+  private async assertRealTrashDir(trashId: string): Promise<string> {
+    const root = this.trashRoot(trashId)
+    let st: Awaited<ReturnType<typeof fsp.lstat>>
+    try {
+      st = await fsp.lstat(root)
+    } catch {
+      throw new Error('回收站条目不存在')
+    }
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('回收站目录无效，拒绝操作')
+    const baseReal = await fsp.realpath(path.resolve(this.trashDir))
+    const real = await fsp.realpath(root)
+    const norm = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p)
+    if (norm(path.dirname(real)) !== norm(baseReal)) throw new Error('回收站目录无效，拒绝操作')
+    return root
+  }
+
+  /** 列出回收站里的工程（按删除时间倒序） */
+  async listTrash(): Promise<ProjectTrashItem[]> {
+    await fsp.mkdir(this.trashDir, { recursive: true })
+    const out: ProjectTrashItem[] = []
+    const entries = await fsp.readdir(this.trashDir, { withFileTypes: true }).catch(() => [])
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !/^tr_[a-f0-9]{8,32}$/.test(entry.name)) continue
+      const root = path.join(this.trashDir, entry.name)
+      try {
+        const raw = await fsp.readFile(path.join(root, '.trash-meta.json'), 'utf8')
+        const meta = JSON.parse(raw) as ProjectTrashItem
+        if (!meta?.originalId || !meta?.name) continue
+        out.push({ ...meta, trashId: entry.name })
+      } catch {
+        // 兜底：meta 文件写失败/被删时，用 project.json 还原基本信息
+        try {
+          const p = parseJsonLoose(await fsp.readFile(path.join(root, PROJECT_FILE), 'utf8')) as Project
+          const st = await fsp.stat(root)
+          out.push({
+            trashId: entry.name,
+            originalId: p.id,
+            name: p.name || p.id,
+            deletedAt: st.mtime.toISOString()
+          })
+        } catch {
+          // 损坏的回收站目录跳过
+        }
+      }
+    }
+    return out.sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1))
+  }
+
+  /** 从回收站恢复工程到原 id 目录；原位置已被同 id 工程占用时拒绝恢复 */
+  async restoreTrash(trashId: string): Promise<ProjectTrashItem> {
+    const root = await this.assertRealTrashDir(trashId)
+    let meta: ProjectTrashItem | null = null
+    try {
+      meta = JSON.parse(await fsp.readFile(path.join(root, '.trash-meta.json'), 'utf8')) as ProjectTrashItem
+    } catch {
+      // meta 缺失时用 project.json 兜底（保持初始 null）
+    }
+    if (!meta?.originalId) {
+      try {
+        const p = parseJsonLoose(await fsp.readFile(path.join(root, PROJECT_FILE), 'utf8')) as Project
+        const st = await fsp.stat(root)
+        meta = { trashId, originalId: p.id, name: p.name || p.id, deletedAt: st.mtime.toISOString() }
+      } catch {
+        throw new Error('回收站里的工程已损坏，无法恢复')
+      }
+    }
+    const dest = this.safeRoot(meta.originalId)
+    if (fs.existsSync(dest)) throw new Error('原工程位置已存在同 id 的工程，无法恢复')
+    await fsp.mkdir(path.resolve(this.projectsDir), { recursive: true })
+    let moved = false
+    let lastErr: unknown = null
+    for (let i = 0; i < 5; i++) {
+      try {
+        await fsp.rename(root, dest)
+        moved = true
+        break
+      } catch (err) {
+        lastErr = err
+        await new Promise((r) => setTimeout(r, 150))
+      }
+    }
+    if (!moved) {
+      try {
+        await fsp.cp(root, dest, { recursive: true, errorOnExist: true, force: false })
+        await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 })
+      } catch (err) {
+        const e = (lastErr ?? err) as Error
+        throw new Error(`恢复工程失败：${String(e?.message ?? e)}`)
+      }
+    }
+    await fsp.rm(path.join(dest, '.trash-meta.json'), { force: true }).catch(() => undefined)
+    return { ...meta, trashId }
+  }
+
+  /** 永久删除回收站里的一个工程 */
+  async purgeTrash(trashId: string): Promise<boolean> {
+    const root = await this.assertRealTrashDir(trashId)
     await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 })
     return true
   }
@@ -433,8 +582,7 @@ export class ProjectStore {
     const from = src.endsWith(path.sep) ? src.slice(0, -1) : src
     const to = dest.endsWith(path.sep) ? dest.slice(0, -1) : dest
     const norm = (s: string): string => (process.platform === 'win32' ? s.toLowerCase() : s)
-    const rep = (s: string): string =>
-      norm(s).startsWith(norm(from)) ? to + s.slice(from.length) : s
+    const rep = (s: string): string => (norm(s).startsWith(norm(from)) ? to + s.slice(from.length) : s)
     const walk = (v: unknown): void => {
       if (Array.isArray(v)) {
         for (let i = 0; i < v.length; i += 1) {
@@ -456,6 +604,8 @@ export class ProjectStore {
     copy.name = (newName?.trim() || `${(copy.name || '未命名项目').trim()} 副本`).slice(0, 120)
     copy.createdAt = ts
     copy.updatedAt = ts
+    // 副本不带原工程的回收站，避免把旧删除记录一起复制一份
+    copy.trash = []
     delete copy.rev
     // 副本不带原工程的备份/临时文件
     await fsp.rm(`${file}.bak`, { force: true }).catch(() => undefined)
