@@ -1,0 +1,122 @@
+name: Release
+
+# 推送 v* 标签时在 Windows runner 上完整构建、验证并发布 GitHub Release。
+# 使用 Actions 自带 GITHUB_TOKEN（contents: write），无需在本机保存发布令牌。
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: 构建并发布 Release
+    runs-on: windows-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: 检出
+        uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: 安装 Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查
+        run: pnpm run typecheck
+
+      - name: ESLint
+        run: pnpm run lint
+
+      - name: Prettier 格式检查
+        run: pnpm run format:check
+
+      - name: 核心逻辑自检
+        run: pnpm test
+
+      - name: MCP 项目层自检
+        run: pnpm run test:mcp
+
+      - name: MCP 客户端全流程
+        run: pnpm run test:mcp-client
+
+      - name: 构建主进程 / preload / 渲染层
+        run: pnpm run build
+
+      - name: 构建 MCP 单文件
+        run: pnpm run build:mcp
+
+      - name: 打包 NSIS 安装包
+        run: pnpm exec electron-builder --win --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: 校验产物与 latest.yml 一致
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = [string](Get-Content package.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
+          $tag = "${{ github.ref_name }}"
+          if ($tag -ne "v$ver") { throw "标签 $tag 与 package.json 版本 $ver 不一致" }
+
+          $exe = "dist/frameforge-setup-$ver.exe"
+          $blockmap = "$exe.blockmap"
+          $ymlPath = 'dist/latest.yml'
+          foreach ($f in @($exe, $blockmap, $ymlPath)) {
+            if (-not (Test-Path $f)) { throw "缺少发布产物: $f" }
+          }
+
+          $fi = Get-Item $exe
+          if ($fi.Length -lt 1MB) { throw "安装包过小: $($fi.Length)" }
+          $sha = [Convert]::ToBase64String(
+            [System.Security.Cryptography.SHA512]::Create().ComputeHash([System.IO.File]::ReadAllBytes($fi.FullName))
+          )
+          $yml = Get-Content $ymlPath -Raw -Encoding UTF8
+          if (-not $yml.Contains($sha)) { throw 'latest.yml 的 sha512 与实际安装包不一致' }
+          if (-not $yml.Contains("size: $($fi.Length)")) { throw 'latest.yml 的 size 与实际安装包不一致' }
+          if ($yml -notmatch ('(?m)^version:\s*' + [regex]::Escape($ver))) { throw 'latest.yml 版本不匹配' }
+          if ($yml -notmatch ('(?m)^path:\s*frameforge-setup-' + [regex]::Escape($ver) + '\.exe')) {
+            throw 'latest.yml 安装包文件名不匹配'
+          }
+
+          if (-not (Test-Path -LiteralPath 'docs/本地模型清单.md')) { throw '缺少 docs/本地模型清单.md' }
+          Copy-Item -LiteralPath 'docs/本地模型清单.md' -Destination "dist/models-list-$ver.md"
+          Write-Host "verified installer: $($fi.Name) $([math]::Round($fi.Length/1MB,1)) MB"
+          Write-Host "sha512: $sha"
+
+      - name: 创建 / 更新 GitHub Release 并上传资产
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $ver = [string](Get-Content package.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
+          $tag = "${{ github.ref_name }}"
+          $repo = "${{ github.repository }}"
+          $assets = @(
+            "dist/frameforge-setup-$ver.exe",
+            "dist/frameforge-setup-$ver.exe.blockmap",
+            "dist/latest.yml",
+            "dist/models-list-$ver.md"
+          )
+          gh release view $tag --repo $repo *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $assets[0] $assets[1] $assets[2] $assets[3] --clobber --repo $repo
+            if ($LASTEXITCODE -ne 0) { throw 'gh release upload 失败' }
+          } else {
+            gh release create $tag $assets[0] $assets[1] $assets[2] $assets[3] --repo $repo --title "镜序工坊 $tag" --generate-notes
+            if ($LASTEXITCODE -ne 0) { throw 'gh release create 失败' }
+          }

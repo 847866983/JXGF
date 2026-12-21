@@ -1,0 +1,6 @@
+# 源码与文档统一以 LF 检出，避免 Prettier endOfLine=lf 在 Windows CI 误报
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.ico binary
